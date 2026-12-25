@@ -63,6 +63,7 @@ from app.dispatch.client import (
     EndpointUnavailable,
     make_endpoint_client,
 )
+from app.eta.accuracy import mark_synth_started
 from app.jobs import queue
 from app.jobs.queue import LeaseLost, NextJob, PermanentJobError
 from app.jobs.registry import JobContext, StopReason
@@ -354,6 +355,8 @@ class _ChapterSynth:
                 await s.execute(self._chapter_update().values(**values))
             else:
                 await transition(s, ChapterAudio, self.pk, _C.SYNTHESIZING, extra_values=values)
+            # ETA accuracy (G5, M1.10): stamp start + predicted ready time on the first claim.
+            await mark_synth_started(s, self.settings, plan)
         return True
 
     async def _render(self, plan: ChapterPlan) -> bool:

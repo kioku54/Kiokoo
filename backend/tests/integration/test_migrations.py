@@ -314,3 +314,30 @@ async def test_0002_refresh_expires_at(empty_db_url: str) -> None:
 
     await asyncio.to_thread(command.downgrade, cfg, "0001")
     assert "refresh_expires_at" not in await _device_columns(empty_db_url)
+
+
+async def test_0003_eta_columns_up_and_down(empty_db_url: str) -> None:
+    """0003 adds the G5 stamps to chapter_audio; downgrading to 0002 removes them."""
+    cfg = alembic_config(empty_db_url)
+
+    async def columns() -> set[str]:
+        engine = make_engine(empty_db_url)
+        try:
+            async with engine.connect() as conn:
+                rows = await conn.execute(
+                    text(
+                        "SELECT column_name FROM information_schema.columns "
+                        "WHERE table_name = 'chapter_audio'"
+                    )
+                )
+                return set(rows.scalars())
+        finally:
+            await engine.dispose()
+
+    stamps = {"synth_started_at", "eta_predicted_at"}
+    await asyncio.to_thread(command.upgrade, cfg, "0003")
+    assert stamps <= await columns()
+    await asyncio.to_thread(command.downgrade, cfg, "0002")
+    assert not stamps & await columns()
+    await asyncio.to_thread(command.upgrade, cfg, "head")
+    assert stamps <= await columns()
