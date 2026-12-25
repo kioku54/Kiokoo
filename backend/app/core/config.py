@@ -69,6 +69,22 @@ class Settings(BaseSettings):
     orphan_sweep_dry_run: bool = True  # log only, until the sweep is trusted
     queue_metrics_interval_s: float = 15.0
 
+    # --- Dispatcher (M1.7) ----------------------------------------------------------------
+    tts_batch_size: int = 32  # segments per endpoint request
+    tts_max_inflight: int = 1  # concurrent requests per job (match the endpoint's max workers)
+    tts_head_concurrency: int = 16  # parallel HEADs when looking for cached segments
+    tts_segment_max_attempts: int = 3  # then the segment becomes silence (G7)
+    tts_progress_min_interval_s: float = 2.0  # progress events per book, at most one per this
+    # Endpoint unavailable or timing out: retry inside the job with backoff, then fail it.
+    tts_backoff_min_s: float = 5.0
+    tts_backoff_max_s: float = 60.0
+    tts_unavailable_max_wait_s: float = 600.0
+    # Engine version pinned for new renders and voice previews (the VM never loads engines).
+    tts_engine_versions: dict[str, str] = {"fake": "1"}
+    voice_preview_text: str = (
+        "Xin chào, đây là giọng đọc mẫu. Chúc bạn có những giờ phút nghe sách thật thú vị."
+    )
+
 
 @lru_cache
 def get_settings() -> Settings:
