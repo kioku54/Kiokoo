@@ -395,3 +395,79 @@ def test_non_vietnamese_language_skips_vietnamese_passes() -> None:
 def test_language_variants_are_vietnamese() -> None:
     assert normalize_for_tts("5", lexicon=EMPTY, language="vi-VN") == "năm"
     assert normalize_for_tts("5", lexicon=EMPTY, language="VI") == "năm"
+
+
+# --- regressions found on the real-world corpus (tests/corpus) -------------------------------
+
+
+@pytest.mark.parametrize(
+    ("text", "expected"),
+    [
+        # Section numbers set as plain paragraphs (Wikisource: Tắt đèn, Cung oán ngâm khúc).
+        ("VIII", "tám"),
+        ("I", "một"),
+        ("- III -", "- ba -"),
+        ("II. -", "hai. -"),
+        ("XX.", "hai mươi."),
+        # "Việt Nam phong tục": section titles set as body paragraphs.
+        ("IV.– PHỤNG-SỰ TỔ-TÔN", "bốn.– PHỤNG-SỰ TỔ-TÔN"),
+        ("XLVI.- CUỘC TIÊU KHIỂN", "bốn mươi sáu.- CUỘC TIÊU KHIỂN"),
+        # Not numerals on their own: initials, labels, invalid numerals.
+        ("V. T. P.", "V. T. P."),
+        ("Mục C", "Mục C"),
+        ("C", "C"),
+        ("IIII", "IIII"),
+    ],
+)
+def test_standalone_roman_numeral_paragraph(text: str, expected: str) -> None:
+    assert normalize_for_tts(text, lexicon=EMPTY) == expected
+
+
+@pytest.mark.parametrize(
+    ("text", "expected"),
+    [
+        # Vũ Trọng Phụng, "Làm đĩ" (1939): "Ngày 21-2-39".
+        ("Ngày 21-2-39", "Ngày hai mươi mốt tháng hai năm ba mươi chín"),
+        ("12/5/98", "ngày mười hai tháng năm năm chín mươi tám"),
+        ("1.2.10", "một chấm hai chấm mười"),  # dotted: a version/section number, not a date
+        ("40-2-39", "bốn mươi đến hai đến ba mươi chín"),  # not a date: unchanged rules
+    ],
+)
+def test_dates_with_two_digit_year(text: str, expected: str) -> None:
+    assert normalize_for_tts(text, lexicon=EMPTY) == expected
+
+
+@pytest.mark.parametrize(
+    ("text", "expected"),
+    [
+        # "Hoàng Lê nhất thống chí": "… tham-quân v.v... Thế là …" in one segment.
+        ("tham-quân v.v... Thế là", "tham-quân vân vân. Thế là"),
+        ("thư từ, v.v. Sau đó", "thư từ, vân vân. Sau đó"),
+        ('v.v. "Anh nói"', 'vân vân. "Anh nói"'),
+        ("điện bảng v.v... đều đã", "điện bảng vân vân đều đã"),
+        ("thư từ, v.v.", "thư từ, vân vân."),
+    ],
+)
+def test_etc_before_a_new_sentence_keeps_the_full_stop(text: str, expected: str) -> None:
+    assert normalize_for_tts(text, lexicon=EMPTY) == expected
+
+
+def test_latin_eth_is_read_as_vietnamese_d() -> None:
+    # Chinh phụ ngâm / Nửa chừng xuân on Wikisource: "Ðông" written with U+00D0.
+    assert normalize_for_tts("Ðông phong, Ðó là ÐH", lexicon=EMPTY) == ("Đông phong, Đó là đại học")
+    assert normalize_display("Ðông") == "Ðông"  # the display text keeps the book's characters
+    assert normalize_for_tts("Ðóra", lexicon=EMPTY, language="is") == "Ðóra"
+
+
+def test_spaced_footnote_markers_removed() -> None:
+    # "Lều chõng": "… trước tết Hạ chí năm ngày ( * )".
+    assert normalize_display("trước tết Hạ chí năm ngày ( * )") == "trước tết Hạ chí năm ngày"
+    assert normalize_display("câu [ 2 ], tiếp") == "câu, tiếp"
+    assert normalize_display("(1) mục") == "(1) mục"  # list numbers are kept
+
+
+def test_bidi_marks_removed() -> None:
+    # Wikisource navigation text: "· \u200eKhiếu nại".
+    assert normalize_unicode("thủy văn · \u200eKhiếu nại\u200f \u2066x\u2069") == (
+        "thủy văn · Khiếu nại x"
+    )

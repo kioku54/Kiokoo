@@ -38,6 +38,49 @@ def test_noterefs_sup_and_bracket_links_are_dropped() -> None:
     assert html_to_blocks(xhtml(body)) == [Block("paragraph", "A B C D Eth liên kết.")]
 
 
+def test_note_backlinks_dropped() -> None:
+    body = (
+        '<ol><li epub:type="footnote"><span><a href="#r1" rel="mw:referencedBy">'
+        "<span>↑</span></a></span> <i>Hai tám</i>: mười sáu tuổi</li>"
+        '<li>Ghi chú. <a href="ch1.xhtml#r2" epub:type="backlink" role="doc-backlink">↩</a></li>'
+        "</ol>"
+    )
+    assert [b.text for b in html_to_blocks(xhtml(body))] == [
+        "Hai tám: mười sáu tuổi",
+        "Ghi chú.",
+    ]
+
+
+def test_verse_line_numbers_and_page_numbers_dropped() -> None:
+    # Markup shapes seen in Wikisource (vi) poems and in EPUBs with printed page numbers.
+    body = (
+        '<div class="poem"><p>'
+        '<span title="Số thứ tự"><span id="dong5"/>'
+        '<span style="position:absolute; margin-left:-10em">5</span></span>'
+        "Lạ gì bỉ sắc tư phong,<br/>"
+        "Trời xanh quen thói má hồng đánh ghen."
+        '<span style="display:inline-block"/><span style="color:#2E8B57" id="dong10">10</span>'
+        "<br/>"
+        'Trải qua một cuộc bể dâu,<span class="linenum">15</span><br/>'
+        'Những điều trông thấy<span epub:type="pagebreak" id="p3">3</span> mà đau đớn lòng.'
+        "</p></div>"
+    )
+    assert [b.text for b in html_to_blocks(xhtml(body))] == [
+        "Lạ gì bỉ sắc tư phong,",
+        "Trời xanh quen thói má hồng đánh ghen.",
+        "Trải qua một cuộc bể dâu,",
+        "Những điều trông thấy mà đau đớn lòng.",
+    ]
+
+
+def test_numbers_that_are_text_are_kept() -> None:
+    body = (
+        '<p>Nhà số <span id="dong7">244</span>, <span class="num">12</span> giờ,'
+        ' <b>1936</b>, <span style="float:left">Năm</span>.</p>'
+    )
+    assert html_to_blocks(xhtml(body)) == [Block("paragraph", "Nhà số 244, 12 giờ, 1936, Năm.")]
+
+
 def test_images_scripts_styles_hidden_and_footnote_bodies_dropped() -> None:
     body = (
         '<p><img src="a.png" alt="ảnh"/>Chữ</p><script>x()</script><style>p{}</style>'
@@ -68,6 +111,7 @@ def test_anchor_offsets() -> None:
 def test_normalize_text_nfc_and_invisible_characters() -> None:
     decomposed = "Vie\u0302\u0323t\u00ad Nam\u200b"
     assert normalize_text(decomposed) == "Việt Nam"
+    assert normalize_text("\u200eKhiếu nại\u200f") == "Khiếu nại"  # bidi marks
 
 
 def test_html_to_plain_text() -> None:

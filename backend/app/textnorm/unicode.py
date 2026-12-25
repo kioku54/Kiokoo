@@ -3,7 +3,7 @@
 Steps (in order):
 
 1. NFC composition (Vietnamese letters become single precomposed code points).
-2. Zero-width characters and soft hyphens are removed.
+2. Zero-width characters, soft hyphens and invisible bidi controls (LRM/RLM…) are removed.
 3. Typographic quotes become ASCII ``"`` / ``'``; em dash, horizontal bar and figure dash
    become the en dash ``–`` (the canonical "punctuation dash"); minus sign and Unicode
    hyphens become ``-``; the ellipsis character becomes ``...``.
@@ -16,7 +16,12 @@ from __future__ import annotations
 import re
 import unicodedata
 
-_ZERO_WIDTH = "\u200b\u200c\u200d\u2060\ufeff\u00ad\u180e"
+# Zero-width characters, soft hyphen and invisible bidi controls (LRM/RLM, embeddings,
+# isolates): formatting only, never read.
+_ZERO_WIDTH = (
+    "\u200b\u200c\u200d\u2060\ufeff\u00ad\u180e"
+    "\u200e\u200f\u202a\u202b\u202c\u202d\u202e\u2066\u2067\u2068\u2069"
+)
 
 _CHAR_MAP: dict[int, str | None] = {ord(c): None for c in _ZERO_WIDTH}
 _CHAR_MAP.update(
@@ -47,6 +52,16 @@ _CHAR_MAP.update(
 _SPACED_ELLIPSIS = re.compile(r"\.(?: \.){2,}")
 _LONG_DOTS = re.compile(r"\.{4,}")
 _WHITESPACE = re.compile(r"\s+")
+
+
+# Latin "eth" letters that legacy Vietnamese encodings/converters emit instead of "Đ"/"đ"
+# (``Ðông``). They look identical but a TTS front end does not read them as Vietnamese.
+_VIETNAMESE_LOOKALIKES: dict[int, str] = {0x00D0: "\u0110", 0x00F0: "\u0111"}
+
+
+def fold_vietnamese_lookalikes(text: str) -> str:
+    """Replace look-alike letters with the Vietnamese ones (``Ð`` U+00D0 → ``Đ`` U+0110)."""
+    return text.translate(_VIETNAMESE_LOOKALIKES)
 
 
 def collapse_whitespace(text: str) -> str:

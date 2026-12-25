@@ -2,7 +2,9 @@
 
 Headings become `heading` blocks; every other block-level element (`<p>`, `<li>`, `<blockquote>`,
 `<div>` text, …) becomes a `paragraph` block. `<br>` also ends a block (verse, badly marked-up
-prose). Images, scripts, styles, hidden content and footnote reference markers are dropped.
+prose). Images, scripts, styles, hidden content, footnote reference markers and verse line /
+printed page numbers (a purely numeric inline element marked as such or floated out of the
+text flow, e.g. Wikisource poems) are dropped.
 
 While walking a document the extractor also records the block offset of requested anchor ids,
 so a chapter can start in the middle of a file (several chapters per file separated by anchors).
@@ -99,13 +101,31 @@ SKIP_TAGS = frozenset(
     }
 )
 _NOTE_BODY_TYPES = frozenset({"footnote", "endnote", "rearnote", "note"})
-_NOTEREF_TYPES = frozenset({"noteref", "doc-noteref"})
+# Note references and the "back to text" links of note bodies (``↩``, Wikisource ``↑``).
+_NOTEREF_TYPES = frozenset({"noteref", "doc-noteref", "backlink", "doc-backlink"})
 
 _WS_RE = re.compile(r"\s+")
-_INVISIBLE_RE = re.compile("[\u00ad\u200b\u200c\u200d\u2060\ufeff]")
+_INVISIBLE_RE = re.compile(
+    "[\u00ad\u200b\u200c\u200d\u2060\ufeff\u200e\u200f\u202a-\u202e\u2066-\u2069]"
+)
 # Text of a footnote reference link: "[1]", "(12)", "[*]", "1", "*", "†", "[a]".
-_NOTE_LINK_RE = re.compile(r"^[\[\(\{]\s*[\w*†‡§]{1,4}\s*[\]\)\}]$|^[\d*†‡§]{1,4}$")
+_NOTE_LINK_RE = re.compile(
+    r"^[\[\(\{]\s*[\w*†‡§]{1,4}\s*[\]\)\}]$|^[\d*†‡§]{1,4}$|^(?:[↑↩⤴^][\ufe0e\ufe0f]?){1,3}$"
+)
 _HIDDEN_STYLE_RE = re.compile(r"display\s*:\s*none|visibility\s*:\s*hidden", re.IGNORECASE)
+# Verse line numbers and printed page numbers: a short, purely numeric inline element that is
+# marked as such (class, epub:type, an id like "dong25"/"line25" naming its own number) or is
+# taken out of the text flow by CSS (Wikisource poems float them into the margin).
+_MARKER_TAGS = frozenset({"span", "small", "a", "b", "i", "em", "font", "sub", "sup"})
+_MARKER_TEXT_RE = re.compile(r"^[0-9]{1,6}$")
+_MARKER_CLASSES = frozenset(
+    {"linenum", "linenumber", "line-number", "lineno", "pagenum", "pageno", "page-number"}
+)
+_PAGEBREAK_TYPES = frozenset({"pagebreak", "doc-pagebreak"})
+_LINE_ID_RE = re.compile(r"^(?:dong|dòng|line|ln)[-_.]?([0-9]{1,6})$", re.IGNORECASE)
+_OUT_OF_FLOW_STYLE_RE = re.compile(
+    r"position\s*:\s*(?:absolute|fixed)|float\s*:\s*(?:left|right)", re.IGNORECASE
+)
 _ENTITY_RE = re.compile(rb"&([A-Za-z][A-Za-z0-9]{1,31});")
 _XML_ENTITIES = frozenset({b"amp", b"lt", b"gt", b"quot", b"apos"})
 _STRICT_XML = etree.XMLParser(
@@ -227,7 +247,13 @@ class _Extractor:
 
     def visit(self, tag: Tag) -> None:
         name = (tag.name or "").lower().split(":")[-1]
-        if name in SKIP_TAGS or _is_hidden(tag) or _is_note_body(tag) or _is_note_ref(tag):
+        if (
+            name in SKIP_TAGS
+            or _is_hidden(tag)
+            or _is_note_body(tag)
+            or _is_note_ref(tag)
+            or _is_number_marker(tag, name)
+        ):
             self._mark_skipped(tag)
             return
         is_block = name in BLOCK_TAGS
@@ -287,6 +313,27 @@ def _is_note_body(tag: Tag) -> bool:
         return False
     types = _epub_types(tag)
     return bool(types & _NOTE_BODY_TYPES) or "doc-footnote" in types or "doc-endnote" in types
+
+
+def _is_number_marker(tag: Tag, name: str) -> bool:
+    """Verse line number or printed page number (not part of the text to read)."""
+    if name not in _MARKER_TAGS:
+        return False
+    text = normalize_text(tag.get_text())
+    if not _MARKER_TEXT_RE.match(text):
+        return False
+    if _epub_types(tag) & _PAGEBREAK_TYPES:
+        return True
+    classes = tag.get("class")
+    tokens = classes if isinstance(classes, list) else str(classes or "").split()
+    if {token.lower() for token in tokens} & _MARKER_CLASSES:
+        return True
+    style = tag.get("style")
+    if isinstance(style, str) and _OUT_OF_FLOW_STYLE_RE.search(style):
+        return True
+    tag_id = tag.get("id")
+    match = _LINE_ID_RE.match(tag_id) if isinstance(tag_id, str) else None
+    return match is not None and int(match.group(1)) == int(text)
 
 
 def _is_note_ref(tag: Tag) -> bool:

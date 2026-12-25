@@ -134,8 +134,19 @@ def _unit(match: re.Match[str]) -> str:
     return " " + _UNIT_WORDS[match.group(1)]
 
 
+# "v.v." / "v.v..." (etc.) always ends a phrase: before a capitalised word it also ends the
+# sentence, and that full stop must survive the expansion or the TTS runs the sentences together.
+_ETC_BEFORE_SENTENCE = re.compile(r"(?<!\w)v\.v\.(?:\.\.)?(?=\s+[\"'(\[]?[^\W\d_])")
+
+
+def _etc(match: re.Match[str]) -> str:
+    rest = match.string[match.end() :].lstrip().lstrip("\"'([")
+    return "vân vân." if rest[:1].isupper() else match.group(0)
+
+
 def expand_abbreviations(text: str) -> str:
     """Expand built-in abbreviations, context-only abbreviations and units."""
+    text = _ETC_BEFORE_SENTENCE.sub(_etc, text)
     text = ABBREVIATION_LEXICON.apply(text)
     for pattern, replacement in CONTEXT_RULES:
         text = pattern.sub(replacement, text)

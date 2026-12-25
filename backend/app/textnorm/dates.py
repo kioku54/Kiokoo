@@ -3,7 +3,9 @@
 Handled formats (day 1–31, month 1–12, hour 0–24, minute/second 0–59; anything out of range
 is left for the number pass):
 
-* ``15/8/2024``, ``15-8-2024``, ``15.08.2024`` → ``ngày mười lăm tháng tám năm hai nghìn …``
+* ``15/8/2024``, ``15-8-2024``, ``15.08.2024`` → ``ngày mười lăm tháng tám năm hai nghìn …``;
+  a two-digit year is accepted with ``/`` or ``-`` (``21-2-39`` → ``ngày hai mươi mốt tháng hai
+  năm ba mươi chín``), never with ``.`` (``1.2.10`` stays a version/section number);
 * ISO ``2024-08-15`` → same reading;
 * ``8/2024``, ``tháng 9/1945`` → ``tháng chín năm một nghìn chín trăm bốn mươi lăm``;
 * ``2/9``, ``ngày 2/9``, ``sáng 2/9`` → ``ngày hai tháng chín`` (``sáng ngày hai tháng chín``);
@@ -28,7 +30,10 @@ _PREFIX = r"(?:(?<!\w)(?P<pre>(?i:ngày|mùng|mồng|hôm|sáng|trưa|chiều|t�
 _END = r"(?![\w/]|[.,-]\d)"
 
 _FULL_DATE = re.compile(
-    _PREFIX + r"(?P<d>\d{1,2})(?P<sep>[/.-])(?P<m>\d{1,2})(?P=sep)(?P<y>\d{4})" + _END
+    _PREFIX
+    + r"(?P<d>\d{1,2})(?:(?P<sep>[/.-])(?P<m>\d{1,2})(?P=sep)(?P<y>\d{4})"
+    + r"|(?P<sep2>[/-])(?P<m2>\d{1,2})(?P=sep2)(?P<y2>\d{2}))"
+    + _END
 )
 _ISO_DATE = re.compile(_PREFIX + r"(?P<y>\d{4})-(?P<m>\d{1,2})-(?P<d>\d{1,2})" + _END)
 _MONTH_YEAR = re.compile(
@@ -63,10 +68,13 @@ def _with_prefix(match: re.Match[str], body: str) -> str:
 
 
 def _full_date(match: re.Match[str]) -> str:
-    day, month = int(match.group("d")), int(match.group("m"))
+    groups = match.groupdict()
+    month_text = groups.get("m") or groups["m2"]
+    year = groups.get("y") or groups["y2"]
+    day, month = int(match.group("d")), int(month_text)
     if not _valid_day_month(day, month):
         return match.group(0)
-    body = f"{read_integer(day)} tháng {read_month(month)} năm {read_int_token(match.group('y'))}"
+    body = f"{read_integer(day)} tháng {read_month(month)} năm {read_int_token(year)}"
     return _with_prefix(match, body)
 
 
