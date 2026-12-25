@@ -38,6 +38,9 @@ class Settings(BaseSettings):
 
     jwt_secret: SecretStr = SecretStr("dev-insecure-change-me")
 
+    # Explicit ffmpeg binary; unset means PATH, then the imageio-ffmpeg wheel (dev/tests).
+    ffmpeg_path: str | None = None
+
 
 @lru_cache
 def get_settings() -> Settings:
