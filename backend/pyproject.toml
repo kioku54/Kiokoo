@@ -38,6 +38,8 @@ dev = [
     "pyright>=1.1.390",
     "lxml-stubs>=0.5.1",
     "imageio-ffmpeg>=0.8.2",
+    "pytest-cov>=7.1.0",
+    "hypothesis>=6.179.0",
 ]
 
 [build-system]
@@ -72,4 +74,20 @@ testpaths = ["tests"]
 markers = [
     "integration: needs Docker (testcontainers); skipped when Docker is unavailable",
     "corpus: real-world EPUB corpus (downloaded books); deselected unless `-m corpus`",
+]
+
+[tool.coverage.run]
+source = ["app"]
+branch = true
+# SQLAlchemy's asyncio layer runs DB calls in greenlets; without this coverage stops tracing
+# after the first awaited query and under-reports most service code.
+concurrency = ["greenlet", "thread"]
+
+[tool.coverage.report]
+skip_covered = false
+show_missing = true
+exclude_also = [
+    "if TYPE_CHECKING:",
+    "raise NotImplementedError",
+    "@overload",
 ]

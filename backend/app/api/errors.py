@@ -102,8 +102,29 @@ async def _validation_error(_: Request, exc: Exception) -> JSONResponse:
     return JSONResponse(_body("validation_error", "invalid request", details=details), 422)
 
 
+def _document_validation_errors(app: FastAPI) -> None:
+    """FastAPI documents request validation failures as its own ``HTTPValidationError``
+    (``{"detail": [...]}``), but ``_validation_error`` renders them as ``ErrorBody``: make the
+    OpenAPI schema (and the client generated from it) say so."""
+    default_openapi = app.openapi
+
+    def openapi() -> dict[str, Any]:
+        schema = default_openapi()  # cached by FastAPI; the rewrite below is idempotent
+        for item in schema.get("paths", {}).values():
+            for op in item.values():
+                resp = op.get("responses", {}).get("422") if isinstance(op, dict) else None
+                if resp is not None:
+                    resp["content"] = {
+                        "application/json": {"schema": {"$ref": "#/components/schemas/ErrorBody"}}
+                    }
+        return schema
+
+    app.openapi = openapi
+
+
 def install_error_handlers(app: FastAPI) -> None:
     app.add_exception_handler(ApiError, _api_error)
     app.add_exception_handler(DomainError, _domain_error)
     app.add_exception_handler(StarletteHTTPException, _http_error)
     app.add_exception_handler(RequestValidationError, _validation_error)
+    _document_validation_errors(app)

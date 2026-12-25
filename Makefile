@@ -1,7 +1,7 @@
 COMPOSE := docker compose -f deploy/docker-compose.dev.yml
 BACKEND := cd backend &&
 
-.PHONY: dev down test test-unit test-corpus lint fmt migrate
+.PHONY: dev down test test-unit test-corpus coverage lint fmt migrate
 
 dev: ## Start the local stack (postgres, minio, api with reload)
 	$(COMPOSE) up --build
@@ -17,6 +17,9 @@ test-unit: ## Tests that don't need Docker
 
 test-corpus: ## Real-world EPUB corpus (downloads public-domain books into tests/corpus/.cache)
 	$(BACKEND) uv run python -I tests/corpus/fetch.py && uv run pytest -m corpus tests/corpus -q
+
+coverage: ## All backend tests with line+branch coverage (HTML report in backend/htmlcov)
+	$(BACKEND) uv run pytest --cov --cov-report=term-missing:skip-covered --cov-report=html
 
 lint: ## Lint, format check, type check
 	$(BACKEND) uv run ruff check . && uv run ruff format --check . && uv run pyright

@@ -9,6 +9,7 @@ __pycache__/
 .mypy_cache/
 .coverage
 htmlcov/
+.hypothesis/
 dist/
 build/
 *.egg-info/
