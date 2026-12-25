@@ -76,6 +76,7 @@ markers = [
     "corpus: real-world EPUB corpus (downloaded books); deselected unless `-m corpus`",
     "security: security regression tests (hostile inputs, auth abuse); part of the default run",
     "system: black-box tests on the Compose stack; only collected by `make test-system`",
+    "perf: performance/load tests (tests/perf), only collected with KIOKU_PERF=1 (make test-perf)",
 ]
 
 [tool.coverage.run]

@@ -249,6 +249,7 @@ class _Context:
     failed_segments: set[uuid.UUID]
     parse_errors: dict[str, str | None]
     positions: dict[uuid.UUID, int]
+    covered: dict[uuid.UUID, int]  # chapters with an ETA, by render
 
 
 async def _context(
@@ -258,11 +259,12 @@ async def _context(
     render_ids = [r.id for _, r in rows if r is not None]
     dispatcher = await load_dispatcher_state(session)
     order = await queue_order(session, render_ids)
+    estimate = await compute_estimate(session, settings, now, dispatcher=dispatcher)
     return _Context(
         now=now,
         settings=settings,
         dispatcher=dispatcher,
-        estimate=await compute_estimate(session, settings, now, dispatcher=dispatcher),
+        estimate=estimate,
         accuracy=await eta_range(session),
         stats=await _render_stats(session, render_ids),
         failed_segments=await _renders_with_failed_segments(
@@ -272,6 +274,7 @@ async def _context(
             session, [b.id for b, _ in rows if b.status is BookStatus.FAILED]
         ),
         positions={render_id: i + 1 for i, render_id in enumerate(order)},
+        covered=estimate.chapters_per_render(),
     )
 
 
@@ -289,7 +292,7 @@ def _book(ctx: _Context, book: Book, render: Render | None) -> ProcessingBook:
     eta_done: datetime | None = None
     if render is not None and stats is not None and book.status is BookStatus.READY:
         r_eta = ctx.estimate.renders.get(render.id)
-        covered = sum(1 for (rid, _) in ctx.estimate.chapters if rid == render.id)
+        covered = ctx.covered.get(render.id, 0)
         if r_eta is not None:
             if not stats.chapter0_playable:
                 eta_first = r_eta.eta_first_listen

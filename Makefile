@@ -1,7 +1,7 @@
 COMPOSE := docker compose -f deploy/docker-compose.dev.yml
 BACKEND := cd backend &&
 
-.PHONY: dev down test test-unit test-corpus test-system coverage lint fmt migrate
+.PHONY: dev down test test-unit test-corpus test-system test-perf coverage lint fmt migrate
 
 dev: ## Start the local stack (postgres, minio, api with reload)
 	$(COMPOSE) up --build
@@ -26,6 +26,9 @@ coverage: ## All backend tests with line+branch coverage (HTML report in backend
 # backend/tests/system over HTTPS, then tears everything down. Needs Docker; ~10 minutes.
 test-system: ## Black-box system + resilience tests on the Compose stack (PYTEST_ARGS=...)
 	deploy/scripts/system-test.sh run $(PYTEST_ARGS)
+
+test-perf: ## Performance and load tests (Docker; ~10 min); results in bench/backend/results/
+	$(BACKEND) KIOKU_PERF=1 uv run pytest tests/perf -m perf -s
 
 lint: ## Lint, format check, type check
 	$(BACKEND) uv run ruff check . && uv run ruff format --check . && uv run pyright

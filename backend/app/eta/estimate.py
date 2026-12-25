@@ -19,6 +19,7 @@ from Postgres lives in :mod:`app.eta.inputs`.
 
 import math
 import uuid
+from collections import Counter
 from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta
@@ -115,6 +116,11 @@ class Estimate:
     chapters: dict[tuple[uuid.UUID, uuid.UUID], ChapterEta]  # (render_id, chapter_id)
     renders: dict[uuid.UUID, RenderEta]
     render_order: list[uuid.UUID]  # renders by their first job in claim order (= queue order)
+
+    def chapters_per_render(self) -> Counter[uuid.UUID]:
+        """Number of chapters with an ETA, by render (one pass; callers look renders up in
+        it instead of scanning ``chapters`` once per render)."""
+        return Counter(render_id for render_id, _ in self.chapters)
 
 
 def rate_for(params: EstimateParams, engine: str, voice_key: str) -> float:

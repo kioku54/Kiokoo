@@ -13,9 +13,7 @@ from pathlib import Path
 from typing import Any
 from uuid import UUID
 
-import soundfile as sf
-
-from app.audio.concat import AssemblyItem, assemble_pcm, samples_to_ms
+from app.audio.concat import AssemblyItem, samples_to_ms, write_pcm
 from app.audio.encode import DEFAULT_SAMPLE_RATE, ENCODER_OFFSET_MS, encode_m4a
 from app.audio.ffmpeg import decoded_samples
 from app.audio.loudnorm import DEFAULT_TARGET, LoudnessTarget, loudnorm_filter, measure_loudness
@@ -46,10 +44,10 @@ def build_chapter_audio(
     target: LoudnessTarget = DEFAULT_TARGET,
 ) -> ChapterAudio:
     started = time.perf_counter()
-    assembled = assemble_pcm(items, sample_rate=sample_rate)
     with tempfile.TemporaryDirectory(prefix="kioku-assemble-") as tmp:
         src, dst = Path(tmp, "chapter.wav"), Path(tmp, "chapter.m4a")
-        sf.write(src, assembled.pcm, sample_rate, subtype="FLOAT")
+        # Streamed: never holds the whole chapter in memory (a 2-hour chapter is 660 MiB).
+        assembled = write_pcm(items, src, sample_rate=sample_rate)
         measured = measure_loudness(src, target)
         audio_filter = loudnorm_filter(target, measured, sample_rate) if measured else None
         encode_m4a(src, dst, sample_rate=sample_rate, audio_filter=audio_filter)

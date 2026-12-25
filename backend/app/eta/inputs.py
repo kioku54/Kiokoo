@@ -112,44 +112,56 @@ async def load_params(
 
 
 async def load_synth_jobs(session: AsyncSession) -> list[SynthJob]:
-    """Queued and running ``synth_chapter`` jobs with their chapter's remaining characters."""
-    rows = await session.execute(
-        select(
-            Job.id,
-            Job.priority,
-            Job.created_at,
-            Job.status,
-            Render,
-            Voice,
-            Book.status,
-            Chapter.id,
-            Chapter.idx,
-            Chapter.char_count,
-            ChapterAudio.total_chars,
-            ChapterAudio.done_chars,
+    """Queued and running ``synth_chapter`` jobs with their chapter's remaining characters.
+
+    Plain columns per job; renders and voices are loaded once per render in a second query
+    (materializing ORM entities on every job row cost ~70% of this function with 2,700 jobs).
+    """
+    rows = (
+        await session.execute(
+            select(
+                Job.id,
+                Job.priority,
+                Job.created_at,
+                Job.status,
+                Render.id,
+                Book.status,
+                Chapter.id,
+                Chapter.idx,
+                Chapter.char_count,
+                ChapterAudio.total_chars,
+                ChapterAudio.done_chars,
+            )
+            .join(Render, Render.id == Job.render_id)
+            .join(Book, Book.id == Render.book_id)
+            .join(Chapter, Chapter.id == Job.chapter_id)
+            .outerjoin(
+                ChapterAudio,
+                (ChapterAudio.render_id == Job.render_id)
+                & (ChapterAudio.chapter_id == Job.chapter_id),
+            )
+            .where(
+                Job.kind == JobKind.SYNTH_CHAPTER,
+                Job.status.in_([JobStatus.QUEUED, JobStatus.RUNNING]),
+            )
         )
-        .join(Render, Render.id == Job.render_id)
-        .join(Voice, Voice.id == Render.voice_id)
-        .join(Book, Book.id == Render.book_id)
-        .join(Chapter, Chapter.id == Job.chapter_id)
-        .outerjoin(
-            ChapterAudio,
-            (ChapterAudio.render_id == Job.render_id) & (ChapterAudio.chapter_id == Job.chapter_id),
-        )
-        .where(
-            Job.kind == JobKind.SYNTH_CHAPTER,
-            Job.status.in_([JobStatus.QUEUED, JobStatus.RUNNING]),
-        )
-    )
-    voice_keys: dict[uuid.UUID, str] = {}
+    ).all()
+    render_ids = {row[4] for row in rows}
+    renders: dict[uuid.UUID, tuple[Render, str]] = {}
+    if render_ids:
+        for render, voice in await session.execute(
+            select(Render, Voice)
+            .join(Voice, Voice.id == Render.voice_id)
+            .where(Render.id.in_(render_ids))
+        ):
+            renders[render.id] = (render, render_voice_key(render, voice))
     jobs: list[SynthJob] = []
     for (
         job_id,
         priority,
         created_at,
         status,
-        render,
-        voice,
+        render_id,
         book_status,
         chapter_id,
         chapter_idx,
@@ -157,21 +169,20 @@ async def load_synth_jobs(session: AsyncSession) -> list[SynthJob]:
         total_chars,
         done_chars,
     ) in rows:
-        if render.id not in voice_keys:
-            voice_keys[render.id] = render_voice_key(render, voice)
+        render, voice_key = renders[render_id]
         jobs.append(
             SynthJob(
                 job_id=job_id,
                 priority=priority,
                 created_at=created_at,
                 book_id=render.book_id,
-                render_id=render.id,
+                render_id=render_id,
                 chapter_id=chapter_id,
                 chapter_idx=chapter_idx,
                 total_chars=total_chars if total_chars is not None else (char_count or 0),
                 done_chars=done_chars or 0,
                 engine=render.engine,
-                voice_key=voice_keys[render.id],
+                voice_key=voice_key,
                 running=status is JobStatus.RUNNING,
                 paused=render.paused,
                 cancelled=render.cancelled_at is not None,
