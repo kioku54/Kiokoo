@@ -257,3 +257,60 @@ async def test_one_default_render_per_book(
     with pytest.raises(IntegrityError, match="uq_renders_book_id_is_default"):
         async with session_scope(db_sessionmaker) as s:
             s.add(render(True))
+
+
+async def _device_columns(url: str) -> set[str]:
+    engine = make_engine(url)
+    try:
+        async with engine.connect() as conn:
+            rows = await conn.execute(
+                text(
+                    "SELECT column_name FROM information_schema.columns "
+                    "WHERE table_schema = 'public' AND table_name = 'devices'"
+                )
+            )
+            return set(rows.scalars())
+    finally:
+        await engine.dispose()
+
+
+async def test_0002_refresh_expires_at(empty_db_url: str) -> None:
+    """0002 adds devices.refresh_expires_at (backfilled for existing rows) and drops it again."""
+    cfg = alembic_config(empty_db_url)
+    await asyncio.to_thread(command.upgrade, cfg, "0001")
+    assert "refresh_expires_at" not in await _device_columns(empty_db_url)
+
+    engine = make_engine(empty_db_url)
+    try:
+        async with engine.begin() as conn:
+            user_id = (
+                await conn.execute(
+                    text(
+                        "INSERT INTO users (username, password_hash) VALUES ('u', 'h') RETURNING id"
+                    )
+                )
+            ).scalar_one()
+            await conn.execute(
+                text("INSERT INTO devices (user_id, refresh_hash) VALUES (:u, 'x')"), {"u": user_id}
+            )
+
+        await asyncio.to_thread(command.upgrade, cfg, "0002")
+        async with engine.connect() as conn:
+            backfilled = (
+                await conn.execute(text("SELECT refresh_expires_at IS NOT NULL FROM devices"))
+            ).scalar_one()
+            assert backfilled
+            default = (
+                await conn.execute(
+                    text(
+                        "SELECT column_default FROM information_schema.columns "
+                        "WHERE table_name = 'devices' AND column_name = 'refresh_expires_at'"
+                    )
+                )
+            ).scalar_one()
+            assert default is None
+    finally:
+        await engine.dispose()
+
+    await asyncio.to_thread(command.downgrade, cfg, "0001")
+    assert "refresh_expires_at" not in await _device_columns(empty_db_url)

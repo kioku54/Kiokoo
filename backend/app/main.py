@@ -6,6 +6,9 @@ Run with: ``uvicorn app.main:app`` (module-level ``app``) or ``--factory app.mai
 from fastapi import FastAPI, Response
 from prometheus_client import CONTENT_TYPE_LATEST, generate_latest
 
+from app.api.errors import install_error_handlers
+from app.api.middleware import RequestIdMiddleware
+from app.api.routers import auth, devices
 from app.core.config import get_settings
 from app.core.logging import configure_logging
 
@@ -17,6 +20,8 @@ def create_app() -> FastAPI:
     configure_logging(json=settings.environment != "dev")
 
     app = FastAPI(title="Kioku", version="0.1.0")
+    app.add_middleware(RequestIdMiddleware)
+    install_error_handlers(app)
 
     @app.get("/healthz", include_in_schema=False)
     async def healthz() -> dict[str, str]:
@@ -26,8 +31,10 @@ def create_app() -> FastAPI:
     async def metrics() -> Response:
         return Response(generate_latest(), media_type=CONTENT_TYPE_LATEST)
 
-    # Feature routers are mounted under API_PREFIX, e.g.
-    # app.include_router(books.router, prefix=API_PREFIX)
+    # Feature routers are mounted under API_PREFIX. Every route sets an explicit, stable
+    # operation_id (`<tag>_<action>`): the Dart client is generated from it.
+    for router in (auth.router, devices.router):
+        app.include_router(router, prefix=API_PREFIX)
 
     return app
 

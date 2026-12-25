@@ -30,6 +30,8 @@ def test_defaults() -> None:
 def test_env_overrides(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("S3_PUBLIC_ENDPOINT", "https://media.example.com")
     monkeypatch.setenv("ENVIRONMENT", "prod")
+    for name in ("JWT_SECRET", "TOTP_ENCRYPTION_KEY", "S3_SECRET_KEY"):
+        monkeypatch.setenv(name, "x" * 40)
     s = make_settings()
     assert s.s3_public_endpoint == "https://media.example.com"
     assert s.environment == "prod"
@@ -71,3 +73,22 @@ def test_presign_uses_public_endpoint() -> None:
     assert put_url.startswith("https://media.example.com/audiobook/books/b/source.epub?")
     assert "x-amz-checksum-sha256" in put_url  # listed in X-Amz-SignedHeaders
     assert storage.internal.meta.endpoint_url == "http://minio:9000"
+
+
+def test_prod_refuses_dev_and_short_secrets():
+    import pytest
+    from pydantic import ValidationError
+
+    from app.core.config import Settings
+
+    strong = "x" * 40
+    ok = {"jwt_secret": strong, "totp_encryption_key": strong, "s3_secret_key": strong}
+    Settings(environment="prod", **ok)  # pyright: ignore[reportArgumentType]
+    for name in ok:
+        weak = {**ok, name: "dev-insecure-change-me"}
+        with pytest.raises(ValidationError, match=name):
+            Settings(environment="prod", **weak)  # pyright: ignore[reportArgumentType]
+        short = {**ok, name: "short"}
+        with pytest.raises(ValidationError, match=name):
+            Settings(environment="prod", **short)  # pyright: ignore[reportArgumentType]
+    Settings(environment="dev")  # defaults are fine outside prod
