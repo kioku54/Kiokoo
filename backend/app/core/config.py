@@ -69,6 +69,11 @@ class Settings(BaseSettings):
     orphan_sweep_dry_run: bool = True  # log only, until the sweep is trusted
     queue_metrics_interval_s: float = 15.0
 
+    # --- Assembly and push (M1.8b) ---------------------------------------------------------
+    audio_sample_rate: int = 24_000  # assembly / encode rate of chapter audio
+    assemble_download_concurrency: int = 16  # parallel segment WAV downloads per chapter
+    assemble_speed_ewma_alpha: float = 0.2  # settings["assemble.speed"], used for ETA
+
 
 @lru_cache
 def get_settings() -> Settings:

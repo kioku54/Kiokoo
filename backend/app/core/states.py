@@ -10,6 +10,9 @@ The edge tables follow ``docs/diagrams/05-state-machines.d2``. Deviations from t
   and when the reaper recovers a job whose heartbeat was lost.
 * chapter_audio: ``stale -> pending`` added, so a stale chapter can be re-queued (and handled
   like any other pending chapter) instead of only being claimed directly.
+* chapter_audio: ``assembling -> pending`` added (M1.8b). ``assemble_chapter`` finds a segment
+  WAV missing that is not a recorded failure (cache expired or text changed): the chapter goes
+  back to ``pending`` and a new ``synth_chapter`` job renders the missing segments.
 * jobs: ``running -> cancelled`` added. Cancelling a render stops its running job after the
   current batch (architecture §7, lifecycle step 5).
 
@@ -89,6 +92,7 @@ CHAPTER_AUDIO = _machine(
         (_C.FAILED, _C.PENDING),  # retry
         (_C.SYNTHESIZING, _C.PENDING),  # deviation: yield, pause, cancel, reaper
         (_C.STALE, _C.PENDING),  # deviation: re-queue a stale chapter
+        (_C.ASSEMBLING, _C.PENDING),  # deviation: segment WAV missing -> synth again
     ],
 )
 
