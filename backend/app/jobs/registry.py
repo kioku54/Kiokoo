@@ -9,6 +9,12 @@ so its results commit atomically with the status), or simply returns, and the ru
 the job done. Raising fails the attempt (``queue.fail``; ``PermanentJobError`` fails the job
 at once). Handlers must be idempotent and should check ``ctx.stopping`` (cheap) or
 ``await ctx.should_stop()`` (also reads pause/cancel from the database) between batches.
+
+``register(kind, on_final_failure=hook)`` also registers ``async def hook(job, sessionmaker,
+error)``: the runtime calls it once the job has ended in ``failed`` (a ``PermanentJobError``
+or the last attempt), after that status is committed. The hook opens its own transaction to
+record the failure on the job's subject (e.g. the book of ``parse_book``); its own errors are
+logged and ignored.
 """
 
 import asyncio
@@ -79,17 +85,25 @@ class JobContext:
 
 
 type Handler = Callable[[JobContext], Awaitable[None]]
+type FinalFailureHook = Callable[
+    [Job, async_sessionmaker[AsyncSession], BaseException], Awaitable[None]
+]
 
 HANDLERS: dict[JobKind, Handler] = {}
+FINAL_FAILURE_HOOKS: dict[JobKind, FinalFailureHook] = {}
 
 
-def register(kind: JobKind) -> Callable[[Handler], Handler]:
-    """Register the handler of ``kind`` in the global registry."""
+def register(
+    kind: JobKind, *, on_final_failure: FinalFailureHook | None = None
+) -> Callable[[Handler], Handler]:
+    """Register the handler of ``kind`` (and its optional final-failure hook) globally."""
 
     def decorator(handler: Handler) -> Handler:
         if kind in HANDLERS and HANDLERS[kind] is not handler:
             raise ValueError(f"a handler for {kind} is already registered")
         HANDLERS[kind] = handler
+        if on_final_failure is not None:
+            FINAL_FAILURE_HOOKS[kind] = on_final_failure
         return handler
 
     return decorator
