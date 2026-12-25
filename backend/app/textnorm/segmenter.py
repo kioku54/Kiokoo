@@ -152,7 +152,10 @@ class _Fitter:
             if len(tts) <= self._max:
                 pairs.append((chunk, tts))
                 continue
-            for i, piece in enumerate(_hard_split(tts, self._max)):
+            # Speechless pieces are dropped *before* choosing the one that carries the
+            # display text, so the token's display text is never lost with them.
+            pieces = [piece for piece in _hard_split(tts, self._max) if _has_speech(piece)]
+            for i, piece in enumerate(pieces):
                 pairs.append((chunk if i == 0 else "", piece))
         return [(display, tts) for display, tts in pairs if _has_speech(tts)]
 

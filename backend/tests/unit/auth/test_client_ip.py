@@ -27,7 +27,10 @@ SETTINGS = Settings(_env_file=None)  # pyright: ignore[reportCallIssue]
         ("2001:db8::2", "198.51.100.1", "2001:db8::2"),
         # 192.168/16 is trusted by default (Docker may allocate compose networks there).
         ("192.168.1.10", "198.51.100.1", "198.51.100.1"),
+        # A peer that is not an IP (unix socket, test client): never trust the header.
+        ("testclient", "198.51.100.1", "testclient"),
+        (None, "198.51.100.1", "0.0.0.0"),
     ],
 )
-def test_resolve_client_ip(peer: str, xff: str | None, expected: str) -> None:
+def test_resolve_client_ip(peer: str | None, xff: str | None, expected: str) -> None:
     assert resolve_client_ip(peer, xff, SETTINGS) == expected

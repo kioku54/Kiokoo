@@ -202,6 +202,20 @@ def test_overlong_single_token_is_hard_split() -> None:
     assert "" in displays  # continuation pieces carry no display text
 
 
+@pytest.mark.parametrize("token", ["!" * 25 + "abc", "(" * 20 + "x" * 30, ":0"])
+def test_hard_split_token_keeps_its_display_text_when_first_piece_is_speechless(
+    token: str,
+) -> None:
+    """Regression: the hard split's first piece carried the display text but was then
+    dropped for having no letter/digit, so the token vanished from the readable text."""
+    max_chars = 1 if token == ":0" else 20
+    segs = build_segments([P(token)], max_chars=max_chars, lexicon=EMPTY)
+    assert segs
+    assert [s.text_display for s in segs].count(token) == 1
+    assert segs[0].text_display == token
+    assert all(s.text_display == "" for s in segs[1:])
+
+
 def test_heading_split_when_too_long() -> None:
     heading = "Chương XII: Những ngày dài, những đêm thâu, và những giấc mơ"
     segs = build_segments([H(heading)], max_chars=25, lexicon=EMPTY)

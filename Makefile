@@ -1,7 +1,7 @@
 COMPOSE := docker compose -f deploy/docker-compose.dev.yml
 BACKEND := cd backend &&
 
-.PHONY: dev down test test-unit lint fmt migrate
+.PHONY: dev down test test-unit coverage lint fmt migrate
 
 dev: ## Start the local stack (postgres, minio, api with reload)
 	$(COMPOSE) up --build
@@ -14,6 +14,9 @@ test: ## All backend tests (integration tests need Docker)
 
 test-unit: ## Tests that don't need Docker
 	$(BACKEND) uv run pytest -m "not integration"
+
+coverage: ## All backend tests with line+branch coverage (HTML report in backend/htmlcov)
+	$(BACKEND) uv run pytest --cov --cov-report=term-missing:skip-covered --cov-report=html
 
 lint: ## Lint, format check, type check
 	$(BACKEND) uv run ruff check . && uv run ruff format --check . && uv run pyright
