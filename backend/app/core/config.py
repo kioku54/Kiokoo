@@ -41,6 +41,16 @@ class Settings(BaseSettings):
     # Explicit ffmpeg binary; unset means PATH, then the imageio-ffmpeg wheel (dev/tests).
     ffmpeg_path: str | None = None
 
+    # TTS endpoint (worker-tts). See app.dispatch.client.make_endpoint_client:
+    #   local:     tts-endpoint/server_local.py, url like http://localhost:8100
+    #   runpod:    url https://api.runpod.ai/v2/<endpoint_id>, api key = RunPod API key
+    #   modal:     url of the Modal web endpoint, api key = bearer token checked by the app
+    #   inprocess: run the handler inside this process with the fake engine (tests, dev)
+    tts_endpoint_kind: Literal["local", "runpod", "modal", "inprocess"] = "local"
+    tts_endpoint_url: str = "http://localhost:8100"
+    tts_endpoint_api_key: SecretStr | None = None
+    tts_request_timeout_s: float = 600.0
+
 
 @lru_cache
 def get_settings() -> Settings:

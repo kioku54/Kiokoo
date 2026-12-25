@@ -1,0 +1,48 @@
+[project]
+name = "kioku-tts-endpoint"
+version = "0.1.0"
+description = "Kioku TTS endpoint: serverless GPU handler and local dev server"
+requires-python = ">=3.12,<3.13"
+# The endpoint logic (engine interface, engines, wire protocol, batch handler, HTTP app) lives
+# in the backend package under app/tts/, so the dispatcher and the endpoint share one copy.
+dependencies = [
+    "kioku-backend",
+    "fastapi>=0.115",
+    "uvicorn[standard]>=0.32",
+]
+
+[dependency-groups]
+dev = [
+    "pytest>=8.3",
+    "ruff>=0.8",
+    "pyright>=1.1.390",
+]
+
+[tool.uv]
+# Not a distributable package: flat entry modules run from this directory.
+package = false
+
+[tool.uv.sources]
+kioku-backend = { path = "../backend", editable = true }
+
+[tool.ruff]
+line-length = 100
+target-version = "py312"
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "UP", "B", "SIM", "ASYNC"]
+
+[tool.ruff.lint.isort]
+known-first-party = ["app", "handler", "server_local", "runpod_entry", "modal_entry"]
+
+[tool.pyright]
+pythonVersion = "3.12"
+include = ["."]
+exclude = [".venv"]
+venvPath = "."
+venv = ".venv"
+typeCheckingMode = "standard"
+
+[tool.pytest.ini_options]
+pythonpath = ["."]
+testpaths = ["tests"]
