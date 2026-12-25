@@ -7,6 +7,7 @@ from app.models import SegmentKind
 
 MIN_SPEED = 0.5
 MAX_SPEED = 3.0
+MAX_POSITION_MS = 2**31 - 1  # INTEGER columns (~24.8 days, far beyond any chapter)
 
 
 class ProgressOut(BaseModel):
@@ -21,7 +22,9 @@ class ProgressOut(BaseModel):
 class ProgressIn(BaseModel):
     render_id: uuid.UUID
     chapter_id: uuid.UUID
-    position_ms: int = Field(ge=0, description="Position in the chapter's original audio time")
+    position_ms: int = Field(
+        ge=0, le=MAX_POSITION_MS, description="Position in the chapter's original audio time"
+    )
     speed: float = Field(default=1.0, ge=MIN_SPEED, le=MAX_SPEED)
     finished: bool = False
     updated_at: AwareDatetime = Field(
@@ -41,7 +44,7 @@ class BookmarkIn(BaseModel):
         description="Client-generated id: re-sending the same id returns the stored bookmark",
     )
     chapter_id: uuid.UUID
-    position_ms: int = Field(ge=0)
+    position_ms: int = Field(ge=0, le=MAX_POSITION_MS)
     note: str | None = Field(default=None, max_length=2000)
 
 

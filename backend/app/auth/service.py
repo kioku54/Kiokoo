@@ -86,10 +86,11 @@ async def login(
     ip: str,
 ) -> TokenPair:
     """Check credentials and register a new device. Raises ``RateLimitedError``/``AuthError``."""
-    await ratelimit.lock_ip(session, ip)
+    key = ratelimit.bucket(ip)  # per address; per /64 for IPv6
+    await ratelimit.lock_ip(session, key)
     await ratelimit.check_login_allowed(
         session,
-        ip,
+        key,
         max_failures=settings.login_max_failures,
         window=timedelta(seconds=settings.login_window_s),
     )
@@ -98,13 +99,13 @@ async def login(
         await session.execute(select(User).where(User.username == username))
     ).scalar_one_or_none()
     if not _credentials_ok(settings, user, password, totp_code):
-        await ratelimit.record_attempt(session, ip, success=False)
+        await ratelimit.record_attempt(session, key, success=False)
         await session.commit()
         log.info("login_failed", ip=ip)
         raise AuthError()
     assert user is not None
 
-    await ratelimit.record_attempt(session, ip, success=True)
+    await ratelimit.record_attempt(session, key, success=True)
     if passwords.needs_rehash(user.password_hash):
         user.password_hash = passwords.hash_password(password)
 

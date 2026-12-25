@@ -14,6 +14,7 @@ Rules (architecture Part I §3 stage 4, implementation plan G14/G15):
 - TOC entries whose content has no text at all (e.g. a cover image page) are skipped.
 """
 
+from bisect import bisect_left, bisect_right
 from dataclasses import dataclass, field
 
 from bs4 import Tag
@@ -21,6 +22,7 @@ from lxml import etree
 
 from app.ingest.errors import IngestError
 from app.ingest.html_text import ExtractedDocument, extract_document, normalize_text, parse_html
+from app.ingest.limits import MAX_BOOK_BLOCKS, MAX_BOOK_TEXT_CHARS
 from app.ingest.metadata import extract_metadata
 from app.ingest.model import Block, ParsedBook, ParsedChapter
 from app.ingest.package import (
@@ -67,9 +69,12 @@ class _Doc:
 
 def parse_epub(data: bytes, *, filename: str | None = None) -> ParsedBook:
     """Parse an EPUB into metadata and chapters. Raises IngestError for unusable books."""
-    package = open_package(data)
-    metadata = extract_metadata(package, filename=filename)
-    chapters = extract_chapters(package)
+    try:
+        package = open_package(data)
+        metadata = extract_metadata(package, filename=filename)
+        chapters = extract_chapters(package)
+    except RecursionError as exc:  # e.g. a TOC nested thousands of levels deep
+        raise IngestError("The EPUB structure is too deeply nested to read.") from exc
     if not chapters:
         raise IngestError("The EPUB contains no readable text.")
     return ParsedBook(metadata=metadata, chapters=tuple(chapters))
@@ -282,7 +287,8 @@ def _chapters_from_toc(package: EpubPackage, toc: list[TocEntry]) -> list[Parsed
         return doc_idx, offset
 
     located = [(leaf, pos) for leaf in leaves if (pos := position(leaf.target)) is not None]
-    raw_positions = [pos for _, pos in located]
+    # Sorted copies + bisect keep this O(n log n): a hostile TOC can have 100k+ entries.
+    raw_sorted = sorted(pos for _, pos in located)
     starts: list[Position] = []
     for leaf, pos in located:
         start = pos
@@ -291,18 +297,23 @@ def _chapters_from_toc(package: EpubPackage, toc: list[TocEntry]) -> list[Parsed
             if lead_pos is None or lead_pos >= start:
                 continue
             # Only claim the parent's content if no other chapter starts in between.
-            if any(lead_pos <= other < pos for other in raw_positions):
+            i = bisect_left(raw_sorted, lead_pos)
+            if i < len(raw_sorted) and raw_sorted[i] < pos:
                 continue
             start = lead_pos
         starts.append(start)
 
     end_of_book: Position = (len(docs), 0)
+    starts_sorted = sorted(set(starts))
+    budget = _TextBudget()
     chapters: list[ParsedChapter] = []
     for (leaf, _pos), start in zip(located, starts, strict=True):
-        end = min((s for s in starts if s > start), default=end_of_book)
+        i = bisect_right(starts_sorted, start)
+        end = starts_sorted[i] if i < len(starts_sorted) else end_of_book
         blocks = _collect(docs, start, end)
         if not blocks:
             continue
+        budget.spend(blocks)
         path, fragment = leaf.target
         chapters.append(
             ParsedChapter(
@@ -336,6 +347,7 @@ def _collect(docs: list[_Doc], start: Position, end: Position) -> list[Block]:
 
 def _chapters_from_spine(package: EpubPackage) -> list[ParsedChapter]:
     nav = _nav_item(package)
+    budget = _TextBudget()
     docs: list[tuple[ManifestItem, ExtractedDocument]] = []
     for spine_item in package.spine:
         item = spine_item.item
@@ -343,6 +355,7 @@ def _chapters_from_spine(package: EpubPackage) -> list[ParsedChapter]:
             continue
         content = _load_doc(package, item, set())
         if content.blocks:
+            budget.spend(content.blocks)
             docs.append((item, content))
 
     # A <title> repeated across documents is usually the book title, not a chapter title.
@@ -366,6 +379,22 @@ def _chapters_from_spine(package: EpubPackage) -> list[ParsedChapter]:
             )
         )
     return chapters
+
+
+class _TextBudget:
+    """Total chapter text (characters and blocks) of a book. Several TOC entries pointing at
+    the same position all get the same (shared) blocks, so a tiny EPUB could otherwise yield
+    billions of characters or millions of paragraphs to segment and synthesize."""
+
+    def __init__(self) -> None:
+        self.chars = 0
+        self.blocks = 0
+
+    def spend(self, blocks: list[Block]) -> None:
+        self.chars += sum(len(block.text) for block in blocks)
+        self.blocks += len(blocks)
+        if self.chars > MAX_BOOK_TEXT_CHARS or self.blocks > MAX_BOOK_BLOCKS:
+            raise IngestError("The book is too long to process.")
 
 
 def _clip(title: str) -> str:

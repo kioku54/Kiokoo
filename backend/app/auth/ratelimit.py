@@ -8,11 +8,33 @@ are not recorded, so the block lifts on schedule even while a client keeps retry
 
 import math
 from datetime import timedelta
+from ipaddress import IPv6Address, IPv6Network, ip_address
 
 from sqlalchemy import delete, func, select, text
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models import LoginAttempt
+
+IPV6_BUCKET_PREFIX = 64
+
+
+def bucket(ip: str) -> str:
+    """The rate-limit key of a client address.
+
+    An IPv6 client usually controls a whole /64 (SLAAC, privacy addresses), so counting per
+    address would let it rotate through 2^64 addresses: IPv6 is counted per /64 (stored as
+    the network's first address). IPv4-mapped IPv6 (``::ffff:a.b.c.d``) counts as the IPv4
+    address. Anything unparsable is used as-is.
+    """
+    try:
+        addr = ip_address(ip.strip())
+    except ValueError:
+        return ip
+    if isinstance(addr, IPv6Address):
+        if addr.ipv4_mapped is not None:
+            return str(addr.ipv4_mapped)
+        return str(IPv6Network((addr, IPV6_BUCKET_PREFIX), strict=False).network_address)
+    return str(addr)
 
 
 class RateLimitedError(Exception):

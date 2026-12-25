@@ -15,6 +15,7 @@ from urllib.parse import unquote, urlsplit
 from lxml import etree
 
 from app.ingest.errors import IngestError
+from app.ingest.limits import MAX_TOTAL_READ_BYTES, check_markup
 
 MAX_ENTRY_BYTES = 64 * 1024 * 1024  # guard against zip bombs
 MAX_ARCHIVE_ENTRIES = 20_000
@@ -33,7 +34,10 @@ _XML_PARSER = etree.XMLParser(
 
 
 def parse_xml(data: bytes) -> etree._Element | None:
-    """Parse XML tolerantly and safely; None if nothing usable could be parsed."""
+    """Parse XML tolerantly and safely; None if nothing usable could be parsed.
+
+    Raises IngestError for a document too large to parse safely."""
+    check_markup(data)
     try:
         root = etree.fromstring(data, parser=_XML_PARSER)
     except (etree.XMLSyntaxError, ValueError):
@@ -111,6 +115,7 @@ class EpubPackage:
         self.opf = opf
         self._names = {name: name for name in zf.namelist()}
         self._names_lower = {name.lower(): name for name in zf.namelist()}
+        self._bytes_read = 0  # decompressed bytes handed out by read(), repeats included
         self.version = (opf.get("version") or "2.0").strip()
         self.manifest: dict[str, ManifestItem] = {}
         self.by_path: dict[str, ManifestItem] = {}
@@ -134,6 +139,11 @@ class EpubPackage:
         info = self.zip.getinfo(name)
         if info.file_size > MAX_ENTRY_BYTES:
             raise IngestError(f"The EPUB contains a file that is too large: {name}")
+        # Zip bombs and amplification (the spine or TOC naming one big file many times).
+        # file_size is a hard cap: zipfile never returns more than the declared size.
+        self._bytes_read += info.file_size
+        if self._bytes_read > MAX_TOTAL_READ_BYTES:
+            raise IngestError("The EPUB is too large once uncompressed.")
         try:
             return self.zip.read(name)
         except (zipfile.BadZipFile, OSError, RuntimeError, NotImplementedError) as exc:
@@ -176,10 +186,16 @@ class EpubPackage:
     def _load_spine(self) -> None:
         for spine in iter_local(self.opf, "spine")[:1]:
             self.spine_toc_id = spine.get("toc")
+            seen: set[str] = set()
             for ref in child_local(spine, "itemref"):
                 item = self.manifest.get(ref.get("idref") or "")
                 if item is None or not self.exists(item.path):
                     continue
+                # A document listed twice would be read (and its text spoken) twice; a hostile
+                # spine can repeat one large file thousands of times.
+                if item.path in seen:
+                    continue
+                seen.add(item.path)
                 linear = (ref.get("linear") or "yes").strip().lower() != "no"
                 self.spine.append(SpineItem(item=item, linear=linear))
 

@@ -1,8 +1,8 @@
 import uuid
 from datetime import datetime
-from typing import Any, Literal
+from typing import Annotated, Any, Literal
 
-from pydantic import BaseModel, Field, field_validator, model_validator
+from pydantic import BaseModel, Field, StringConstraints, field_validator, model_validator
 
 from app.models import BookFormat, BookStatus, ChapterAudioStatus
 
@@ -103,19 +103,24 @@ class BookDetail(BookOut):
     renders: list[BookRender]
 
 
+# One author or tag; the lists themselves are capped too (50 authors, 100 tags).
+ListItem = Annotated[str, StringConstraints(max_length=500)]
+
+
 class BookUpdate(BaseModel):
     """Only the fields present are changed; send null to clear an optional field."""
 
     title: str | None = Field(default=None, min_length=1, max_length=500)
-    authors: list[str] | None = Field(default=None, max_length=50)
+    authors: list[ListItem] | None = Field(default=None, max_length=50)
     language: str | None = Field(default=None, min_length=2, max_length=35)
     series: str | None = Field(default=None, max_length=500)
-    series_index: float | None = None
+    # Finite and within float4 (REAL) range: NaN/Infinity would otherwise be stored as-is.
+    series_index: float | None = Field(default=None, allow_inf_nan=False, ge=0, le=1_000_000)
     description: str | None = Field(default=None, max_length=20_000)
     publisher: str | None = Field(default=None, max_length=500)
     published_year: int | None = Field(default=None, ge=0, le=9999)
     isbn: str | None = Field(default=None, max_length=32)
-    tags: list[str] | None = Field(default=None, max_length=100)
+    tags: list[ListItem] | None = Field(default=None, max_length=100)
     spoken_title: str | None = Field(default=None, max_length=500)
 
     @field_validator("authors", "tags")

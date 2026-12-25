@@ -71,4 +71,5 @@ asyncio_default_test_loop_scope = "session"
 testpaths = ["tests"]
 markers = [
     "integration: needs Docker (testcontainers); skipped when Docker is unavailable",
+    "security: security regression tests (hostile inputs, auth abuse); part of the default run",
 ]
