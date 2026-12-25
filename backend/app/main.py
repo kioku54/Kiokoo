@@ -33,7 +33,16 @@ def create_app() -> FastAPI:
     settings = get_settings()
     configure_logging(json=settings.environment != "dev")
 
-    app = FastAPI(title="Kioku", version="0.1.0")
+    # Interactive docs and the schema stay off in production (Caddy blocks them as well); the
+    # Dart client is generated from a dev instance.
+    public_docs = settings.environment != "prod"
+    app = FastAPI(
+        title="Kioku",
+        version="0.1.0",
+        docs_url="/docs" if public_docs else None,
+        redoc_url="/redoc" if public_docs else None,
+        openapi_url="/openapi.json" if public_docs else None,
+    )
     app.add_middleware(RequestIdMiddleware)
     install_error_handlers(app)
 

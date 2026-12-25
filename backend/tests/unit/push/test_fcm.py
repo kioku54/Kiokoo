@@ -153,6 +153,13 @@ def test_factory_and_override(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -
     from_secret = fcm.make_push_sender(Settings(fcm_credentials_path=None))
     assert isinstance(from_secret, FcmSender) and from_secret.credentials_path == sa
 
+    # An empty placeholder secret means "not configured".
+    empty = tmp_path / "empty.json"
+    empty.write_text("")
+    monkeypatch.setattr(fcm, "FCM_SECRET_FILE", empty)
+    assert isinstance(fcm.make_push_sender(Settings(fcm_credentials_path=None)), NoopSender)
+    assert isinstance(fcm.make_push_sender(Settings(fcm_credentials_path=empty)), NoopSender)
+
     fake = NoopSender()
     with override_push_sender(fake):
         assert get_push_sender(Settings()) is fake
