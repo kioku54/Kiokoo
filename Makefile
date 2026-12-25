@@ -21,5 +21,5 @@ lint: ## Lint, format check, type check
 fmt: ## Auto-format and apply safe lint fixes
 	$(BACKEND) uv run ruff format . && uv run ruff check --fix .
 
-migrate: ## Apply DB migrations (Alembic is set up in M1.2)
+migrate: ## Apply DB migrations (alembic upgrade head; DATABASE_URL defaults to localhost)
 	$(BACKEND) uv run alembic upgrade head
