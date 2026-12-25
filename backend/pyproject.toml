@@ -56,7 +56,7 @@ known-first-party = ["app"]
 
 [tool.pyright]
 pythonVersion = "3.12"
-include = ["app", "tests"]
+include = ["app", "migrations", "tests"]
 venvPath = "."
 venv = ".venv"
 typeCheckingMode = "standard"
