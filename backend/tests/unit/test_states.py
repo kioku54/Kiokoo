@@ -33,6 +33,7 @@ EXPECTED: dict[str, set[tuple[StrEnum, StrEnum]]] = {
         (C.FAILED, C.PENDING),
         (C.SYNTHESIZING, C.PENDING),
         (C.STALE, C.PENDING),
+        (C.ASSEMBLING, C.PENDING),
     },
     JOB.name: {
         (J.QUEUED, J.RUNNING),
@@ -72,6 +73,11 @@ def test_status_of_another_machine_is_rejected() -> None:
 
 def test_allowed_from() -> None:
     assert BOOK.allowed_from(B.FAILED) == (B.UPLOADING, B.UPLOADED)
-    assert CHAPTER_AUDIO.allowed_from(C.PENDING) == (C.SYNTHESIZING, C.STALE, C.FAILED)
+    assert CHAPTER_AUDIO.allowed_from(C.PENDING) == (
+        C.SYNTHESIZING,
+        C.ASSEMBLING,
+        C.STALE,
+        C.FAILED,
+    )
     assert JOB.allowed_from(J.QUEUED) == (J.RUNNING, J.FAILED)
     assert BOOK.allowed_from(B.UPLOADING) == ()

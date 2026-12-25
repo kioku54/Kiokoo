@@ -77,6 +77,15 @@ class Storage:
         resp = self.internal.get_object(Bucket=self.bucket, Key=key)
         return resp["Body"].read()
 
+    def get_bytes_or_none(self, key: str) -> bytes | None:
+        """Like :meth:`get_bytes`, but None if the object does not exist."""
+        try:
+            return self.get_bytes(key)
+        except ClientError as exc:
+            if exc.response.get("Error", {}).get("Code") in _NOT_FOUND_CODES:
+                return None
+            raise
+
     def head(self, key: str) -> dict[str, Any] | None:
         """Return the HEAD response metadata, or None if the object does not exist."""
         try:
