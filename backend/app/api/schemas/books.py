@@ -1,0 +1,154 @@
+import uuid
+from datetime import datetime
+from typing import Any, Literal
+
+from pydantic import BaseModel, Field, field_validator, model_validator
+
+from app.models import BookFormat, BookStatus, ChapterAudioStatus
+
+
+class BookInitRequest(BaseModel):
+    sha256: str = Field(pattern=r"^[0-9a-fA-F]{64}$", description="sha256 of the file, hex")
+    filename: str = Field(min_length=1, max_length=255, examples=["truyen-kieu.epub"])
+    size_bytes: int = Field(gt=0)
+
+
+class UploadTarget(BaseModel):
+    url: str
+    method: Literal["PUT"] = "PUT"
+    headers: dict[str, str] = Field(description="Send exactly these headers with the PUT")
+    expires_at: datetime
+
+
+class BookOut(BaseModel):
+    id: uuid.UUID
+    status: BookStatus
+    format: BookFormat
+    title: str
+    authors: list[str]
+    language: str
+    cover_url: str | None = Field(description="Presigned GET, valid 1 hour")
+    description: str | None
+    publisher: str | None
+    published_year: int | None
+    isbn: str | None
+    series: str | None
+    series_index: float | None
+    tags: list[str]
+    spoken_title: str | None
+    size_bytes: int | None
+    metadata_extracted: dict[str, Any] | None = Field(description="Values read from the file")
+    metadata_confirmed_at: datetime | None
+    created_at: datetime
+    updated_at: datetime
+
+
+class BookInitResponse(BaseModel):
+    book: BookOut
+    upload: UploadTarget | None = Field(
+        description="null when the file is already on the server (duplicate sha256)"
+    )
+
+
+class RenderSummary(BaseModel):
+    id: uuid.UUID
+    chapters_total: int
+    chapters_done: int
+
+
+class ListeningProgress(BaseModel):
+    chapter_id: uuid.UUID
+    position_ms: int
+    finished: bool
+    updated_at: datetime
+
+
+class LibraryBook(BaseModel):
+    id: uuid.UUID
+    title: str
+    authors: list[str]
+    cover_url: str | None
+    status: BookStatus
+    series: str | None
+    series_index: float | None
+    tags: list[str]
+    created_at: datetime
+    default_render: RenderSummary | None
+    progress: ListeningProgress | None
+
+
+class BookChapter(BaseModel):
+    id: uuid.UUID
+    idx: int
+    title: str
+    group_title: str | None
+    char_count: int | None
+    status: ChapterAudioStatus | None = Field(description="In the default render; null if none")
+    duration_ms: int | None
+    chapter_key: str | None
+
+
+class BookRender(BaseModel):
+    id: uuid.UUID
+    voice_id: uuid.UUID
+    voice_name: str
+    is_default: bool
+    paused: bool
+    cancelled: bool
+
+
+class BookDetail(BookOut):
+    default_render_id: uuid.UUID | None
+    chapters: list[BookChapter]
+    renders: list[BookRender]
+
+
+class BookUpdate(BaseModel):
+    """Only the fields present are changed; send null to clear an optional field."""
+
+    title: str | None = Field(default=None, min_length=1, max_length=500)
+    authors: list[str] | None = Field(default=None, max_length=50)
+    language: str | None = Field(default=None, min_length=2, max_length=35)
+    series: str | None = Field(default=None, max_length=500)
+    series_index: float | None = None
+    description: str | None = Field(default=None, max_length=20_000)
+    publisher: str | None = Field(default=None, max_length=500)
+    published_year: int | None = Field(default=None, ge=0, le=9999)
+    isbn: str | None = Field(default=None, max_length=32)
+    tags: list[str] | None = Field(default=None, max_length=100)
+    spoken_title: str | None = Field(default=None, max_length=500)
+
+    @field_validator("authors", "tags")
+    @classmethod
+    def _strip_items(cls, value: list[str] | None) -> list[str] | None:
+        return None if value is None else [v.strip() for v in value if v.strip()]
+
+    @model_validator(mode="after")
+    def _required_not_null(self) -> "BookUpdate":
+        for name in ("title", "authors", "language", "tags"):
+            if name in self.model_fields_set and getattr(self, name) is None:
+                raise ValueError(f"{name} cannot be null")
+        return self
+
+    def changes(self) -> dict[str, Any]:
+        return {name: getattr(self, name) for name in self.model_fields_set}
+
+
+class ResegmentOut(BaseModel):
+    chapters_changed: int
+    chapters_stale: int
+
+
+class BookUpdateResponse(BaseModel):
+    book: BookOut
+    resegment: ResegmentOut | None = Field(
+        description="Set when the edit changed the spoken text (language, title, authors)"
+    )
+
+
+class ConfirmRequest(BaseModel):
+    voice_id: uuid.UUID
+
+
+class ConfirmResponse(BaseModel):
+    render_id: uuid.UUID

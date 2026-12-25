@@ -110,6 +110,12 @@ class Settings(BaseSettings):
     pause_intro_ms: int = 1000
     pause_scene_break_ms: int = 1200
 
+    # --- Books API (M1.9b) ---
+    tts_engine_versions: dict[str, str] = Field(default_factory=lambda: {"fake": "1"})
+    max_upload_bytes: int = 200 * 1024 * 1024  # same limit as Caddy on media.<domain>
+    max_cover_bytes: int = 10 * 1024 * 1024
+    presign_ttl_s: int = 3600  # presigned PUT (upload) and GET (audio, covers) URLs
+
     @model_validator(mode="after")
     def _refuse_weak_secrets_in_prod(self) -> "Settings":
         """The server is exposed to the Internet: never run prod with dev or short secrets."""

@@ -1,6 +1,7 @@
 """Consistent JSON errors: ``{"error": {"code": "...", "message": "..."}}``.
 
-Raise ``ApiError`` (or one of the helpers) from routes and dependencies. ``code`` is a stable
+Raise ``ApiError`` (or one of the helpers) from routes and dependencies; services raise
+``app.core.errors.DomainError`` subclasses, rendered the same way. ``code`` is a stable
 snake_case identifier the app can branch on; ``message`` is human-readable and never contains
 secrets.
 """
@@ -14,6 +15,8 @@ from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel
 from starlette.exceptions import HTTPException as StarletteHTTPException
+
+from app.core.errors import DomainError
 
 
 class ApiError(Exception):
@@ -77,6 +80,11 @@ async def _api_error(_: Request, exc: Exception) -> JSONResponse:
     return JSONResponse(_body(exc.code, exc.message), exc.status_code, headers=exc.headers)
 
 
+async def _domain_error(_: Request, exc: Exception) -> JSONResponse:
+    assert isinstance(exc, DomainError)
+    return JSONResponse(_body(exc.code, exc.message), exc.status_code)
+
+
 async def _http_error(_: Request, exc: Exception) -> JSONResponse:
     assert isinstance(exc, StarletteHTTPException)
     return JSONResponse(
@@ -96,5 +104,6 @@ async def _validation_error(_: Request, exc: Exception) -> JSONResponse:
 
 def install_error_handlers(app: FastAPI) -> None:
     app.add_exception_handler(ApiError, _api_error)
+    app.add_exception_handler(DomainError, _domain_error)
     app.add_exception_handler(StarletteHTTPException, _http_error)
     app.add_exception_handler(RequestValidationError, _validation_error)

@@ -21,6 +21,7 @@ book: books.status {
   uploaded -> review: parse_book done
   review -> ready: POST /confirm
   uploaded -> failed: parse failed 3 times
+  failed -> uploaded: retry (source still stored)
 }
 
 chapter: chapter_audio.status {

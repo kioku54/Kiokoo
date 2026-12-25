@@ -1,6 +1,7 @@
 """Admin CLI.
 
     python -m app.cli create-user --username me [--totp] [--force-reset-password]
+    python -m app.cli seed-voices    # dev: the fake-engine preset voice
 
 Kioku has exactly one account. ``create-user`` refuses when it already exists, unless
 ``--force-reset-password`` is given: then the password of that account is replaced and every
@@ -21,6 +22,7 @@ from app.auth import passwords, totp
 from app.core.config import get_settings
 from app.core.db import get_engine, get_sessionmaker, session_scope
 from app.models import Device, User
+from app.voices.service import seed_default_voice
 
 MIN_PASSWORD_LENGTH = 12
 
@@ -106,6 +108,20 @@ async def _run_create_user(args: argparse.Namespace) -> None:
         print(f"  uri:    {totp.provisioning_uri(result.totp_secret, result.username)}")
 
 
+async def seed_voices(sessionmaker: async_sessionmaker[AsyncSession]) -> bool:
+    """Create the dev preset voice if missing. Returns whether it was created."""
+    async with session_scope(sessionmaker) as session:
+        return await seed_default_voice(session) is not None
+
+
+async def _run_seed_voices() -> None:
+    try:
+        created = await seed_voices(get_sessionmaker())
+    finally:
+        await get_engine().dispose()
+    print("created the default preset voice" if created else "the default voice already exists")
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="python -m app.cli")
     sub = parser.add_subparsers(dest="command", required=True)
@@ -117,11 +133,14 @@ def main(argv: list[str] | None = None) -> int:
         action="store_true",
         help="reset the password of the existing account and revoke all devices",
     )
+    sub.add_parser("seed-voices", help="dev: create the fake-engine preset voice if missing")
     args = parser.parse_args(argv)
 
     try:
         if args.command == "create-user":
             asyncio.run(_run_create_user(args))
+        elif args.command == "seed-voices":
+            asyncio.run(_run_seed_voices())
     except CliError as exc:
         print(f"error: {exc}", file=sys.stderr)
         return 1
