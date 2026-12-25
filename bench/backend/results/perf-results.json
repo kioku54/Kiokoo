@@ -1,0 +1,885 @@
+{
+  "generated_at": "2026-12-25T10:50:52+00:00",
+  "environment": {
+    "python": "3.12.15",
+    "platform": "macOS-27.0.1-arm64-arm-64bit",
+    "machine": "arm64",
+    "cpus": 8,
+    "docker": {
+      "version": "29.8.2",
+      "cpus": 8,
+      "mem_gb": 7.8
+    },
+    "cpu": "Apple M1"
+  },
+  "calibration": {
+    "reference_quiet_m1": {
+      "python_1m_loop_ms": 40,
+      "postgres_1m_series_ms": 70
+    },
+    "per_test": {
+      "test_assemble[chapter_21min_90seg_stream]": {
+        "python_1m_loop_ms": 139.4
+      },
+      "test_assemble[chapter_21min_90seg_inmemory_before]": {
+        "python_1m_loop_ms": 45.0
+      },
+      "test_assemble[chapter_120min_520seg_stream]": {
+        "python_1m_loop_ms": 76.3
+      },
+      "test_download_segments": {
+        "python_1m_loop_ms": 31.7
+      },
+      "test_dispatcher_overhead": {
+        "python_1m_loop_ms": 49.3
+      },
+      "db:perf_test_dispatcher_overhead": {
+        "postgres_1m_series_ms": 180.6
+      },
+      "test_time_to_first_listen": {
+        "python_1m_loop_ms": 32.7
+      },
+      "db:perf_test_time_to_first_listen": {
+        "postgres_1m_series_ms": 101.8
+      },
+      "test_parse_and_segment_cpu[novel_450k_25ch]": {
+        "python_1m_loop_ms": 64.1
+      },
+      "test_parse_and_segment_cpu[long_1500k_200ch]": {
+        "python_1m_loop_ms": 62.3
+      },
+      "test_parse_book_handler_and_resegment[novel_450k_25ch]": {
+        "python_1m_loop_ms": 33.1
+      },
+      "db:perf_test_parse_book_handler_and_resegment_no": {
+        "postgres_1m_series_ms": 115.7
+      },
+      "test_parse_book_handler_and_resegment[long_1500k_200ch]": {
+        "python_1m_loop_ms": 65.9
+      },
+      "db:perf_test_parse_book_handler_and_resegment_lo": {
+        "postgres_1m_series_ms": 186.4
+      },
+      "db:perf_library": {
+        "postgres_1m_series_ms": 179.8
+      },
+      "test_api_latency": {
+        "python_1m_loop_ms": 52.2
+      },
+      "test_eta_computation": {
+        "python_1m_loop_ms": 49.9
+      },
+      "test_db_sizes_and_plans": {
+        "python_1m_loop_ms": 39.0
+      },
+      "test_queue[1000]": {
+        "python_1m_loop_ms": 36.8
+      },
+      "db:perf_test_queue_1000": {
+        "postgres_1m_series_ms": 119.6
+      },
+      "test_queue[10000]": {
+        "python_1m_loop_ms": 115.7
+      },
+      "db:perf_test_queue_10000": {
+        "postgres_1m_series_ms": 302.0
+      },
+      "test_sse_fanout": {
+        "python_1m_loop_ms": 75.3
+      },
+      "db:perf_sse": {
+        "postgres_1m_series_ms": 215.4
+      }
+    }
+  },
+  "results": {
+    "ingest.novel_450k_25ch": {
+      "epub_kib": 83,
+      "body_chars": 456332,
+      "chapters": 25,
+      "segments": 3664,
+      "avg_segment_tts_chars": 143.7,
+      "parse_epub_s": 0.094,
+      "parse_epub_peak_mib": 2.1,
+      "build_segments_s": 8.044,
+      "build_segments_peak_mib": 3.2,
+      "segment_throughput_kchars_s": 56.7,
+      "generate_s": 0.066,
+      "parse_book_handler_s": 7.38,
+      "parse_book_loop_block_max_ms": 53.4,
+      "segments_inserted": 3659,
+      "resegment_noop_s": 12.037,
+      "resegment_lexicon_all_chapters_s": 13.435,
+      "resegment_loop_block_max_ms": 92.7
+    },
+    "ingest.long_1500k_200ch": {
+      "epub_kib": 419,
+      "body_chars": 1550982,
+      "chapters": 200,
+      "segments": 12598,
+      "avg_segment_tts_chars": 142.3,
+      "parse_epub_s": 0.505,
+      "parse_epub_peak_mib": 4.9,
+      "build_segments_s": 24.235,
+      "build_segments_peak_mib": 10.4,
+      "segment_throughput_kchars_s": 64.0,
+      "generate_s": 0.322,
+      "parse_book_handler_s": 22.074,
+      "parse_book_loop_block_max_ms": 264.9,
+      "segments_inserted": 12611,
+      "resegment_noop_s": 22.617,
+      "resegment_lexicon_all_chapters_s": 31.881,
+      "resegment_loop_block_max_ms": 496.1
+    },
+    "queue.1000": {
+      "jobs_in_table": 4040,
+      "queued": 1000,
+      "claim_plan_uses_partial_index": true,
+      "claim_explain_ms": 0.079,
+      "has_higher_priority_explain_ms": 0.018,
+      "worker_role_idle_claim_explain_ms": 0.245,
+      "plans": {
+        "claim": "Limit  (cost=1.36..2.31 rows=1 width=32) (actual time=0.060..0.061 rows=1 loops=1)\n  Buffers: shared hit=6\n  ->  LockRows  (cost=1.36..466.52 rows=489 width=32) (actual time=0.060..0.060 rows=1 loops=1)\n        Buffers: shared hit=6\n        ->  Incremental Sort  (cost=1.36..461.63 rows=489 width=32) (actual time=0.053..0.054 rows=1 loops=1)\n              Sort Key: jobs.priority, jobs.created_at, jobs.id\n              Presorted Key: jobs.priority, jobs.created_at\n              Full-sort Groups: 1  Sort Method: quicksort  Average Memory: 26kB  Peak Memory: 26kB\n              Buffers: shared hit=5\n              ->  Nested Loop Anti Join  (cost=0.28..442.39 rows=489 width=32) (actual time=0.028..0.043 rows=33 loops=1)\n                    Join Filter: (renders.id = jobs.render_id)\n                    Buffers: shared hit=5\n                    ->  Index Scan using ix_jobs_queued_priority_created_at on jobs  (cost=0.28..432.16 rows=495 width=42) (actual time=0.014..0.022 rows=33 loops=1)\n                          Filter: ((kind = ANY ('{synth_chapter,voice_preview}'::text[])) AND (status = 'queued'::text) AND (run_after <= now()))\n                          Buffers: shared hit=3\n                    ->  Materialize  (cost=0.00..2.80 rows=1 width=22) (actual time=0.000..0.000 rows=0 loops=33)\n                          Buffers: shared hit=2\n                          ->  Seq Scan on renders  (cost=0.00..2.80 rows=1 width=22) (actual time=0.011..0.011 rows=0 loops=1)\n                                Filter: (paused OR (cancelled_at IS NOT NULL))\n                                Rows Removed by Filter: 80\n                                Buffers: shared hit=2\nPlanning:\n  Buffers: shared hit=4\nPlanning Time: 0.103 ms\nExecution Time: 0.079 ms",
+        "has_higher_priority_than": "Limit  (cost=8.57..11.03 rows=1 width=20) (actual time=0.007..0.007 rows=0 loops=1)\n  Buffers: shared hit=5\n  InitPlan 1\n    ->  Index Scan using pk_jobs on jobs jobs_1  (cost=0.28..8.30 rows=1 width=4) (actual time=0.003..0.004 rows=1 loops=1)\n          Index Cond: (id = '3041'::bigint)\n          Buffers: shared hit=3\n  ->  Nested Loop Anti Join  (cost=0.28..401.39 rows=163 width=20) (actual time=0.006..0.007 rows=0 loops=1)\n        Join Filter: (renders.id = jobs.render_id)\n        Buffers: shared hit=5\n        ->  Index Scan using ix_jobs_queued_priority_created_at on jobs  (cost=0.28..396.12 rows=165 width=36) (actual time=0.006..0.006 rows=0 loops=1)\n              Index Cond: (priority < COALESCE((InitPlan 1).col1, 10))\n              Filter: ((kind = ANY ('{synth_chapter,voice_preview}'::text[])) AND (id <> '3041'::bigint) AND (run_after <= now()))\n              Buffers: shared hit=5\n        ->  Materialize  (cost=0.00..2.80 rows=1 width=16) (never executed)\n              ->  Seq Scan on renders  (cost=0.00..2.80 rows=1 width=16) (never executed)\n                    Filter: (paused OR (cancelled_at IS NOT NULL))\nPlanning:\n  Buffers: shared hit=4\nPlanning Time: 0.128 ms\nExecution Time: 0.018 ms",
+        "worker_role_idle_claim": "Limit  (cost=1.35..2.29 rows=1 width=32) (actual time=0.234..0.234 rows=0 loops=1)\n  Buffers: shared hit=35\n  ->  LockRows  (cost=1.35..469.62 rows=499 width=32) (actual time=0.234..0.234 rows=0 loops=1)\n        Buffers: shared hit=35\n        ->  Incremental Sort  (cost=1.35..464.63 rows=499 width=32) (actual time=0.233..0.234 rows=0 loops=1)\n              Sort Key: jobs.priority, jobs.created_at, jobs.id\n              Presorted Key: jobs.priority, jobs.created_at\n              Full-sort Groups: 1  Sort Method: quicksort  Average Memory: 25kB  Peak Memory: 25kB\n              Buffers: shared hit=35\n              ->  Nested Loop Anti Join  (cost=0.28..445.04 rows=499 width=32) (actual time=0.231..0.232 rows=0 loops=1)\n                    Join Filter: (renders.id = jobs.render_id)\n                    Buffers: shared hit=35\n                    ->  Index Scan using ix_jobs_queued_priority_created_at on jobs  (cost=0.28..434.66 rows=505 width=42) (actual time=0.231..0.231 rows=0 loops=1)\n                          Filter: ((status = 'queued'::text) AND (run_after <= now()) AND (kind = ANY ('{parse_book,assemble_chapter,send_push,delete_objects}'::text[])))\n                          Rows Removed by Filter: 999\n                          Buffers: shared hit=35\n                    ->  Materialize  (cost=0.00..2.80 rows=1 width=22) (never executed)\n                          ->  Seq Scan on renders  (cost=0.00..2.80 rows=1 width=22) (never executed)\n                                Filter: (paused OR (cancelled_at IS NOT NULL))\nPlanning:\n  Buffers: shared hit=4\nPlanning Time: 0.088 ms\nExecution Time: 0.245 ms",
+        "claim_half_queue_paused": "Limit  (cost=1.36..2.31 rows=1 width=32) (actual time=0.314..0.315 rows=1 loops=1)\n  Buffers: shared hit=11\n  ->  LockRows  (cost=1.36..466.52 rows=489 width=32) (actual time=0.313..0.314 rows=1 loops=1)\n        Buffers: shared hit=11\n        ->  Incremental Sort  (cost=1.36..461.63 rows=489 width=32) (actual time=0.308..0.308 rows=1 loops=1)\n              Sort Key: jobs.priority, jobs.created_at, jobs.id\n              Presorted Key: jobs.priority, jobs.created_at\n              Full-sort Groups: 1  Sort Method: quicksort  Average Memory: 26kB  Peak Memory: 26kB\n              Buffers: shared hit=10\n              ->  Nested Loop Anti Join  (cost=0.28..442.39 rows=489 width=32) (actual time=0.137..0.296 rows=33 loops=1)\n                    Join Filter: (renders.id = jobs.render_id)\n                    Rows Removed by Join Filter: 1610\n                    Buffers: shared hit=10\n                    ->  Index Scan using ix_jobs_queued_priority_created_at on jobs  (cost=0.28..432.16 rows=495 width=42) (actual time=0.010..0.059 rows=132 loops=1)\n                          Filter: ((kind = ANY ('{synth_chapter,voice_preview}'::text[])) AND (status = 'queued'::text) AND (run_after <= now()))\n                          Buffers: shared hit=8\n                    ->  Materialize  (cost=0.00..2.80 rows=1 width=22) (actual time=0.000..0.001 rows=13 loops=132)\n                          Buffers: shared hit=2\n                          ->  Seq Scan on renders  (cost=0.00..2.80 rows=1 width=22) (actual time=0.010..0.013 rows=20 loops=1)\n                                Filter: (paused OR (cancelled_at IS NOT NULL))\n                                Rows Removed by Filter: 60\n                                Buffers: shared hit=2\nPlanning:\n  Buffers: shared hit=4\nPlanning Time: 0.167 ms\nExecution Time: 0.335 ms",
+        "reaper": "Update on jobs  (cost=0.28..6.06 rows=1 width=54) (actual time=0.023..0.024 rows=0 loops=1)\n  Buffers: shared hit=7\n  ->  Index Scan using ix_jobs_status_heartbeat_at on jobs  (cost=0.28..6.06 rows=1 width=54) (actual time=0.023..0.023 rows=0 loops=1)\n        Index Cond: (status = 'running'::text)\n        Filter: (COALESCE(heartbeat_at, locked_at) < (now() - '00:02:00'::interval))\n        Buffers: shared hit=7\nPlanning Time: 0.055 ms\nExecution Time: 0.033 ms"
+      },
+      "has_higher_priority_than": {
+        "n": 200,
+        "p50_ms": 2.805,
+        "p95_ms": 3.699,
+        "p99_ms": 4.225,
+        "max_ms": 4.524,
+        "mean_ms": 2.887
+      },
+      "worker_role_idle_claim": {
+        "n": 100,
+        "p50_ms": 2.428,
+        "p95_ms": 4.538,
+        "p99_ms": 4.728,
+        "max_ms": 5.008,
+        "mean_ms": 2.736
+      },
+      "claim_half_queue_paused": {
+        "n": 50,
+        "p50_ms": 5.571,
+        "p95_ms": 8.847,
+        "p99_ms": 9.873,
+        "max_ms": 9.873,
+        "mean_ms": 6.142
+      },
+      "reaper_8_stale_ms": 12.03,
+      "reaper_nothing_stale": {
+        "n": 50,
+        "p50_ms": 1.882,
+        "p95_ms": 8.615,
+        "p99_ms": 26.042,
+        "max_ms": 26.042,
+        "mean_ms": 3.331
+      },
+      "queue_gauges": {
+        "n": 20,
+        "p50_ms": 3.648,
+        "p95_ms": 8.157,
+        "p99_ms": 10.339,
+        "max_ms": 10.339,
+        "mean_ms": 4.31
+      },
+      "drain_4_workers": {
+        "jobs": 400,
+        "jobs_per_s": 146.2,
+        "claim": {
+          "n": 400,
+          "p50_ms": 13.597,
+          "p95_ms": 18.878,
+          "p99_ms": 32.129,
+          "max_ms": 52.139,
+          "mean_ms": 14.251
+        }
+      },
+      "drain_8_workers": {
+        "jobs": 400,
+        "jobs_per_s": 81.5,
+        "claim": {
+          "n": 400,
+          "p50_ms": 48.97,
+          "p95_ms": 83.177,
+          "p99_ms": 113.089,
+          "max_ms": 151.335,
+          "mean_ms": 50.977
+        }
+      }
+    },
+    "queue.10000": {
+      "jobs_in_table": 40400,
+      "queued": 10000,
+      "claim_plan_uses_partial_index": true,
+      "claim_explain_ms": 0.229,
+      "has_higher_priority_explain_ms": 0.088,
+      "worker_role_idle_claim_explain_ms": 4.589,
+      "plans": {
+        "claim": "Limit  (cost=1.42..2.34 rows=1 width=32) (actual time=0.206..0.208 rows=1 loops=1)\n  Buffers: shared hit=16\n  ->  LockRows  (cost=1.42..4546.20 rows=4909 width=32) (actual time=0.206..0.207 rows=1 loops=1)\n        Buffers: shared hit=16\n        ->  Incremental Sort  (cost=1.42..4497.11 rows=4909 width=32) (actual time=0.191..0.192 rows=1 loops=1)\n              Sort Key: jobs.priority, jobs.created_at, jobs.id\n              Presorted Key: jobs.priority, jobs.created_at\n              Full-sort Groups: 1  Sort Method: quicksort  Average Memory: 26kB  Peak Memory: 26kB\n              Buffers: shared hit=15\n              ->  Nested Loop Anti Join  (cost=0.29..4313.52 rows=4909 width=32) (actual time=0.145..0.174 rows=33 loops=1)\n                    Join Filter: (renders.id = jobs.render_id)\n                    Buffers: shared hit=15\n                    ->  Index Scan using ix_jobs_queued_priority_created_at on jobs  (cost=0.29..4220.79 rows=4915 width=42) (actual time=0.015..0.032 rows=33 loops=1)\n                          Filter: ((kind = ANY ('{synth_chapter,voice_preview}'::text[])) AND (status = 'queued'::text) AND (run_after <= now()))\n                          Buffers: shared hit=4\n                    ->  Materialize  (cost=0.00..19.00 rows=1 width=22) (actual time=0.004..0.004 rows=0 loops=33)\n                          Buffers: shared hit=11\n                          ->  Seq Scan on renders  (cost=0.00..19.00 rows=1 width=22) (actual time=0.128..0.128 rows=0 loops=1)\n                                Filter: (paused OR (cancelled_at IS NOT NULL))\n                                Rows Removed by Filter: 800\n                                Buffers: shared hit=11\nPlanning:\n  Buffers: shared hit=12\nPlanning Time: 0.230 ms\nExecution Time: 0.229 ms",
+        "has_higher_priority_than": "Limit  (cost=8.59..11.01 rows=1 width=20) (actual time=0.027..0.028 rows=0 loops=1)\n  Buffers: shared hit=5\n  InitPlan 1\n    ->  Index Scan using pk_jobs on jobs jobs_1  (cost=0.29..8.31 rows=1 width=4) (actual time=0.014..0.016 rows=1 loops=1)\n          Index Cond: (id = '30401'::bigint)\n          Buffers: shared hit=3\n  ->  Nested Loop Anti Join  (cost=0.29..3957.55 rows=1636 width=20) (actual time=0.025..0.026 rows=0 loops=1)\n        Join Filter: (renders.id = jobs.render_id)\n        Buffers: shared hit=5\n        ->  Index Scan using ix_jobs_queued_priority_created_at on jobs  (cost=0.29..3913.98 rows=1638 width=36) (actual time=0.025..0.025 rows=0 loops=1)\n              Index Cond: (priority < COALESCE((InitPlan 1).col1, 10))\n              Filter: ((kind = ANY ('{synth_chapter,voice_preview}'::text[])) AND (id <> '30401'::bigint) AND (run_after <= now()))\n              Buffers: shared hit=5\n        ->  Materialize  (cost=0.00..19.00 rows=1 width=16) (never executed)\n              ->  Seq Scan on renders  (cost=0.00..19.00 rows=1 width=16) (never executed)\n                    Filter: (paused OR (cancelled_at IS NOT NULL))\nPlanning:\n  Buffers: shared hit=12\nPlanning Time: 0.415 ms\nExecution Time: 0.088 ms",
+        "worker_role_idle_claim": "Limit  (cost=1.40..2.30 rows=1 width=32) (actual time=4.557..4.558 rows=0 loops=1)\n  Buffers: shared hit=335\n  ->  LockRows  (cost=1.40..4579.38 rows=5057 width=32) (actual time=4.555..4.556 rows=0 loops=1)\n        Buffers: shared hit=335\n        ->  Incremental Sort  (cost=1.40..4528.81 rows=5057 width=32) (actual time=4.554..4.555 rows=0 loops=1)\n              Sort Key: jobs.priority, jobs.created_at, jobs.id\n              Presorted Key: jobs.priority, jobs.created_at\n              Full-sort Groups: 1  Sort Method: quicksort  Average Memory: 25kB  Peak Memory: 25kB\n              Buffers: shared hit=335\n              ->  Nested Loop Anti Join  (cost=0.29..4340.69 rows=5057 width=32) (actual time=4.547..4.548 rows=0 loops=1)\n                    Join Filter: (renders.id = jobs.render_id)\n                    Buffers: shared hit=335\n                    ->  Index Scan using ix_jobs_queued_priority_created_at on jobs  (cost=0.29..4245.74 rows=5063 width=42) (actual time=4.546..4.546 rows=0 loops=1)\n                          Filter: ((status = 'queued'::text) AND (run_after <= now()) AND (kind = ANY ('{parse_book,assemble_chapter,send_push,delete_objects}'::text[])))\n                          Rows Removed by Filter: 9999\n                          Buffers: shared hit=335\n                    ->  Materialize  (cost=0.00..19.00 rows=1 width=22) (never executed)\n                          ->  Seq Scan on renders  (cost=0.00..19.00 rows=1 width=22) (never executed)\n                                Filter: (paused OR (cancelled_at IS NOT NULL))\nPlanning:\n  Buffers: shared hit=12\nPlanning Time: 0.351 ms\nExecution Time: 4.589 ms",
+        "claim_half_queue_paused": "Limit  (cost=1.42..2.35 rows=1 width=32) (actual time=3.861..3.863 rows=1 loops=1)\n  Buffers: shared hit=27\n  ->  LockRows  (cost=1.42..4546.30 rows=4892 width=32) (actual time=3.860..3.861 rows=1 loops=1)\n        Buffers: shared hit=27\n        ->  Incremental Sort  (cost=1.42..4497.38 rows=4892 width=32) (actual time=3.852..3.852 rows=1 loops=1)\n              Sort Key: jobs.priority, jobs.created_at, jobs.id\n              Presorted Key: jobs.priority, jobs.created_at\n              Full-sort Groups: 1  Sort Method: quicksort  Average Memory: 26kB  Peak Memory: 26kB\n              Buffers: shared hit=26\n              ->  Nested Loop Anti Join  (cost=0.29..4314.55 rows=4892 width=32) (actual time=2.963..3.838 rows=33 loops=1)\n                    Join Filter: (renders.id = jobs.render_id)\n                    Rows Removed by Join Filter: 26500\n                    Buffers: shared hit=26\n                    ->  Index Scan using ix_jobs_queued_priority_created_at on jobs  (cost=0.29..4216.91 rows=4897 width=42) (actual time=0.011..0.116 rows=232 loops=1)\n                          Filter: ((kind = ANY ('{synth_chapter,voice_preview}'::text[])) AND (status = 'queued'::text) AND (run_after <= now()))\n                          Buffers: shared hit=12\n                    ->  Materialize  (cost=0.00..24.18 rows=1 width=22) (actual time=0.000..0.007 rows=115 loops=232)\n                          Buffers: shared hit=14\n                          ->  Seq Scan on renders  (cost=0.00..24.18 rows=1 width=22) (actual time=0.071..0.105 rows=200 loops=1)\n                                Filter: (paused OR (cancelled_at IS NOT NULL))\n                                Rows Removed by Filter: 600\n                                Buffers: shared hit=14\nPlanning:\n  Buffers: shared hit=12\nPlanning Time: 0.225 ms\nExecution Time: 3.886 ms",
+        "reaper": "Update on jobs  (cost=0.29..6.07 rows=1 width=54) (actual time=0.024..0.024 rows=0 loops=1)\n  Buffers: shared hit=5\n  ->  Index Scan using ix_jobs_status_heartbeat_at on jobs  (cost=0.29..6.07 rows=1 width=54) (actual time=0.023..0.024 rows=0 loops=1)\n        Index Cond: (status = 'running'::text)\n        Filter: (COALESCE(heartbeat_at, locked_at) < (now() - '00:02:00'::interval))\n        Buffers: shared hit=5\nPlanning Time: 0.076 ms\nExecution Time: 0.050 ms"
+      },
+      "has_higher_priority_than": {
+        "n": 200,
+        "p50_ms": 6.46,
+        "p95_ms": 8.753,
+        "p99_ms": 9.969,
+        "max_ms": 135.225,
+        "mean_ms": 7.182
+      },
+      "worker_role_idle_claim": {
+        "n": 100,
+        "p50_ms": 8.678,
+        "p95_ms": 9.833,
+        "p99_ms": 10.538,
+        "max_ms": 10.871,
+        "mean_ms": 8.7
+      },
+      "claim_half_queue_paused": {
+        "n": 50,
+        "p50_ms": 9.589,
+        "p95_ms": 11.254,
+        "p99_ms": 12.753,
+        "max_ms": 12.753,
+        "mean_ms": 9.455
+      },
+      "reaper_8_stale_ms": 14.39,
+      "reaper_nothing_stale": {
+        "n": 50,
+        "p50_ms": 2.941,
+        "p95_ms": 5.603,
+        "p99_ms": 28.02,
+        "max_ms": 28.02,
+        "mean_ms": 3.85
+      },
+      "queue_gauges": {
+        "n": 20,
+        "p50_ms": 8.149,
+        "p95_ms": 9.496,
+        "p99_ms": 9.525,
+        "max_ms": 9.525,
+        "mean_ms": 8.172
+      },
+      "drain_4_workers": {
+        "jobs": 2000,
+        "jobs_per_s": 96.3,
+        "claim": {
+          "n": 2000,
+          "p50_ms": 18.869,
+          "p95_ms": 37.493,
+          "p99_ms": 58.981,
+          "max_ms": 158.789,
+          "mean_ms": 21.255
+        }
+      },
+      "drain_8_workers": {
+        "jobs": 2000,
+        "jobs_per_s": 103.6,
+        "claim": {
+          "n": 2000,
+          "p50_ms": 32.87,
+          "p95_ms": 76.096,
+          "p99_ms": 129.9,
+          "max_ms": 218.968,
+          "mean_ms": 39.933
+        }
+      }
+    },
+    "dispatcher": {
+      "rtf0.05_batch8_inflight1": {
+        "segments": 146,
+        "chars": 21106,
+        "audio_min": 25.1,
+        "batches": 16,
+        "time_scale": 0.1,
+        "wall_s": 7.81,
+        "simulated_gpu_s": 6.36,
+        "endpoint_wav_put_s": 0.9,
+        "dispatcher_overhead_s": 0.54,
+        "dispatcher_overhead_per_batch_ms": 33.7,
+        "projected_chapter_s_real_time": 65.0,
+        "pure_synth_s_real_time": 63.6
+      },
+      "rtf0.05_batch16_inflight1": {
+        "segments": 146,
+        "chars": 21106,
+        "audio_min": 25.1,
+        "batches": 8,
+        "time_scale": 0.1,
+        "wall_s": 7.2,
+        "simulated_gpu_s": 6.36,
+        "endpoint_wav_put_s": 0.5,
+        "dispatcher_overhead_s": 0.333,
+        "dispatcher_overhead_per_batch_ms": 41.6,
+        "projected_chapter_s_real_time": 64.4,
+        "pure_synth_s_real_time": 63.6
+      },
+      "rtf0.05_batch32_inflight1": {
+        "segments": 146,
+        "chars": 21106,
+        "audio_min": 25.1,
+        "batches": 4,
+        "time_scale": 0.1,
+        "wall_s": 7.14,
+        "simulated_gpu_s": 6.36,
+        "endpoint_wav_put_s": 0.59,
+        "dispatcher_overhead_s": 0.194,
+        "dispatcher_overhead_per_batch_ms": 48.5,
+        "projected_chapter_s_real_time": 64.4,
+        "pure_synth_s_real_time": 63.6
+      },
+      "rtf0.05_batch64_inflight1": {
+        "segments": 146,
+        "chars": 21106,
+        "audio_min": 25.1,
+        "batches": 2,
+        "time_scale": 0.1,
+        "wall_s": 7.03,
+        "simulated_gpu_s": 6.36,
+        "endpoint_wav_put_s": 0.44,
+        "dispatcher_overhead_s": 0.226,
+        "dispatcher_overhead_per_batch_ms": 113.0,
+        "projected_chapter_s_real_time": 64.3,
+        "pure_synth_s_real_time": 63.6
+      },
+      "rtf0.05_batch32_inflight2": {
+        "segments": 146,
+        "chars": 21106,
+        "audio_min": 25.1,
+        "batches": 4,
+        "time_scale": 0.1,
+        "wall_s": 3.64,
+        "simulated_gpu_s": 6.36,
+        "endpoint_wav_put_s": 0.5,
+        "dispatcher_overhead_s": 0.46,
+        "dispatcher_overhead_per_batch_ms": 115.1,
+        "projected_chapter_s_real_time": 32.5,
+        "pure_synth_s_real_time": 31.8
+      },
+      "rtf0.3_batch32_inflight1": {
+        "segments": 146,
+        "chars": 21106,
+        "audio_min": 25.1,
+        "batches": 4,
+        "time_scale": 0.02,
+        "wall_s": 8.35,
+        "simulated_gpu_s": 7.63,
+        "endpoint_wav_put_s": 0.51,
+        "dispatcher_overhead_s": 0.185,
+        "dispatcher_overhead_per_batch_ms": 46.2,
+        "projected_chapter_s_real_time": 382.2,
+        "pure_synth_s_real_time": 381.5
+      },
+      "cached_rerun": {
+        "segments": 146,
+        "wall_s": 0.178,
+        "head_all_segments_s": 0.148
+      }
+    },
+    "time_to_first_listen": {
+      "rtf": 0.05,
+      "chapter_chars": 21300,
+      "chapter_segments": 150,
+      "chapter_audio_min": 25.4,
+      "pure_synth_s": 65.5,
+      "to_synthesizing_s": 0.29,
+      "to_assembling_s": 67.68,
+      "to_done_s": 143.52,
+      "assemble_phase_s": 75.83,
+      "target": "within minutes (Part II §1); ~1 min synth at RTF 0.05 (Part II §2)"
+    },
+    "assemble.chapter_21min_90seg_stream": {
+      "concat_write_wav_s": 3.783,
+      "float_wav_mib": 118.153,
+      "loudnorm_measure_s": 158.561,
+      "encode_s": 18.079,
+      "m4a_mib": 9.886,
+      "decode_count_s": 0.713,
+      "timings_s": 0.0,
+      "total_s": 181.137,
+      "audio_min": 21.509,
+      "wav_input_mib": 57.682,
+      "rss_start_mib": 48.188,
+      "rss_after_downloads_mib": 137.172,
+      "rss_after_concat_mib": 145.734,
+      "rss_peak_mib": 146.203,
+      "ffmpeg_peak_rss_mib": 41.797,
+      "x_realtime": 7.1,
+      "s_per_audio_s": 0.1404
+    },
+    "assemble.chapter_21min_90seg_inmemory_before": {
+      "concat_write_wav_s": 0.354,
+      "float_wav_mib": 118.153,
+      "loudnorm_measure_s": 41.507,
+      "encode_s": 13.991,
+      "m4a_mib": 9.886,
+      "decode_count_s": 0.925,
+      "timings_s": 0.0,
+      "total_s": 56.777,
+      "audio_min": 21.509,
+      "wav_input_mib": 57.682,
+      "rss_start_mib": 48.078,
+      "rss_after_downloads_mib": 138.75,
+      "rss_after_concat_mib": 379.203,
+      "rss_peak_mib": 379.672,
+      "ffmpeg_peak_rss_mib": 44.578,
+      "x_realtime": 22.7,
+      "s_per_audio_s": 0.044
+    },
+    "assemble.chapter_120min_520seg_stream": {
+      "concat_write_wav_s": 2.658,
+      "float_wav_mib": 675.248,
+      "loudnorm_measure_s": 187.134,
+      "encode_s": 34.315,
+      "m4a_mib": 56.496,
+      "decode_count_s": 2.887,
+      "timings_s": 0.001,
+      "total_s": 226.994,
+      "audio_min": 122.925,
+      "wav_input_mib": 329.612,
+      "rss_start_mib": 48.25,
+      "rss_after_downloads_mib": 415.312,
+      "rss_after_concat_mib": 423.984,
+      "rss_peak_mib": 424.484,
+      "ffmpeg_peak_rss_mib": 43.75,
+      "x_realtime": 32.5,
+      "s_per_audio_s": 0.0308
+    },
+    "assemble.download_90_segments": {
+      "segments": 90,
+      "mib": 57.7,
+      "download_concurrency_4_s": 0.194,
+      "download_concurrency_16_s": 0.249
+    },
+    "api": {
+      "seed_s": 7.9,
+      "books": 101,
+      "queued_jobs": 2700,
+      "books_list_bytes": 46888,
+      "GET /books": {
+        "n": 100,
+        "p50_ms": 14.184,
+        "p95_ms": 26.085,
+        "p99_ms": 30.135,
+        "max_ms": 32.189,
+        "mean_ms": 15.427,
+        "concurrency": 1,
+        "req_per_s": 64.8,
+        "python_cpu_ms_per_req": 8.65
+      },
+      "GET /books (x10 concurrent)": {
+        "n": 200,
+        "p50_ms": 82.957,
+        "p95_ms": 161.559,
+        "p99_ms": 177.142,
+        "max_ms": 180.469,
+        "mean_ms": 93.214,
+        "concurrency": 10,
+        "req_per_s": 106.6,
+        "python_cpu_ms_per_req": 8.84
+      },
+      "GET /books/{id} 200 chapters": {
+        "n": 100,
+        "p50_ms": 17.128,
+        "p95_ms": 21.501,
+        "p99_ms": 95.656,
+        "max_ms": 99.184,
+        "mean_ms": 19.129,
+        "concurrency": 1,
+        "req_per_s": 52.3,
+        "python_cpu_ms_per_req": 11.7
+      },
+      "GET /books/{id} 25 chapters": {
+        "n": 100,
+        "p50_ms": 14.103,
+        "p95_ms": 23.323,
+        "p99_ms": 37.647,
+        "max_ms": 65.115,
+        "mean_ms": 16.275,
+        "concurrency": 1,
+        "req_per_s": 61.4,
+        "python_cpu_ms_per_req": 10.0
+      },
+      "processing_bytes": 72433,
+      "GET /processing": {
+        "n": 30,
+        "p50_ms": 324.916,
+        "p95_ms": 521.964,
+        "p99_ms": 1032.413,
+        "max_ms": 1032.413,
+        "mean_ms": 359.886,
+        "concurrency": 1,
+        "req_per_s": 2.8,
+        "python_cpu_ms_per_req": 290.56
+      },
+      "GET /processing/{id} 200 chapters": {
+        "n": 30,
+        "p50_ms": 125.248,
+        "p95_ms": 237.883,
+        "p99_ms": 268.995,
+        "max_ms": 268.995,
+        "mean_ms": 144.723,
+        "concurrency": 1,
+        "req_per_s": 6.9,
+        "python_cpu_ms_per_req": 120.13
+      },
+      "PUT /books/{id}/progress": {
+        "n": 300,
+        "p50_ms": 37.068,
+        "p95_ms": 93.829,
+        "p99_ms": 182.627,
+        "max_ms": 287.449,
+        "mean_ms": 43.061,
+        "concurrency": 1,
+        "req_per_s": 23.2,
+        "python_cpu_ms_per_req": 20.18
+      },
+      "PUT /books/{id}/progress (x10 concurrent)": {
+        "n": 300,
+        "p50_ms": 112.392,
+        "p95_ms": 234.933,
+        "p99_ms": 241.752,
+        "max_ms": 250.706,
+        "mean_ms": 124.118,
+        "concurrency": 10,
+        "req_per_s": 80.4,
+        "python_cpu_ms_per_req": 11.45
+      },
+      "GET audio URLs": {
+        "n": 100,
+        "p50_ms": 9.751,
+        "p95_ms": 14.876,
+        "p99_ms": 18.168,
+        "max_ms": 18.295,
+        "mean_ms": 10.646,
+        "concurrency": 1,
+        "req_per_s": 93.9,
+        "python_cpu_ms_per_req": 7.3
+      },
+      "GET /chapters/{id}/text": {
+        "n": 100,
+        "p50_ms": 11.164,
+        "p95_ms": 16.051,
+        "p99_ms": 17.145,
+        "max_ms": 28.531,
+        "mean_ms": 11.828,
+        "concurrency": 1,
+        "req_per_s": 84.5,
+        "python_cpu_ms_per_req": 7.34
+      }
+    },
+    "eta": {
+      "simulate_300_jobs_cpu_ms": 1.49,
+      "simulate_2700_jobs_cpu_ms": 12.97,
+      "jobs": 2700,
+      "renders": 101,
+      "load_inputs": {
+        "n": 20,
+        "p50_ms": 87.24,
+        "p95_ms": 194.21,
+        "p99_ms": 197.789,
+        "max_ms": 197.789,
+        "mean_ms": 114.785
+      },
+      "load_inputs_python_cpu_ms": 98.2,
+      "compute_estimate_total": {
+        "n": 20,
+        "p50_ms": 100.884,
+        "p95_ms": 170.575,
+        "p99_ms": 175.109,
+        "max_ms": 175.109,
+        "mean_ms": 108.382
+      },
+      "hub_recompute_eta": {
+        "n": 5,
+        "p50_ms": 182.426,
+        "p95_ms": 238.819,
+        "p99_ms": 238.819,
+        "max_ms": 238.819,
+        "mean_ms": 196.78
+      },
+      "hub_recompute_eta_python_cpu_ms": 158.9
+    },
+    "db": {
+      "database_mib": 150.1,
+      "tables": {
+        "segments": {
+          "rows": 243000,
+          "table_mib": 118.53,
+          "indexes_mib": 17.34,
+          "total_mib": 135.88
+        },
+        "jobs": {
+          "rows": 10901,
+          "table_mib": 2.53,
+          "indexes_mib": 0.86,
+          "total_mib": 3.39
+        },
+        "chapter_audio": {
+          "rows": 5400,
+          "table_mib": 1.16,
+          "indexes_mib": 0.45,
+          "total_mib": 1.61
+        },
+        "chapters": {
+          "rows": 2700,
+          "table_mib": 0.29,
+          "indexes_mib": 0.29,
+          "total_mib": 0.58
+        },
+        "books": {
+          "rows": 101,
+          "table_mib": 0.06,
+          "indexes_mib": 0.05,
+          "total_mib": 0.11
+        },
+        "renders": {
+          "rows": 202,
+          "table_mib": 0.05,
+          "indexes_mib": 0.03,
+          "total_mib": 0.09
+        }
+      },
+      "largest_indexes_mib": {
+        "uq_segments_chapter_id_idx": 12.12,
+        "pk_segments": 5.22,
+        "pk_chapter_audio": 0.38,
+        "pk_jobs": 0.25,
+        "ix_jobs_chapter_id": 0.22,
+        "ix_jobs_queued_priority_created_at": 0.17,
+        "uq_chapters_book_id_idx": 0.15,
+        "pk_chapters": 0.14,
+        "ix_jobs_render_id": 0.12,
+        "ix_jobs_status_heartbeat_at": 0.1,
+        "ix_chapter_audio_render_id_status": 0.07,
+        "uq_books_source_sha": 0.03
+      },
+      "seq_scans_on_big_tables": {
+        "GET /books": [
+          "chapter_audio"
+        ],
+        "GET /processing": [
+          "chapter_audio",
+          "chapters"
+        ],
+        "GET /books/{id} (200 ch)": [],
+        "PUT progress": [
+          "chapters"
+        ],
+        "load_chapter_plan": [],
+        "claim (dispatcher)": []
+      },
+      "slowest_statement_ms": {
+        "GET /books": 1.675,
+        "GET /processing": 5.067,
+        "GET /books/{id} (200 ch)": 0.231,
+        "PUT progress": 0.43,
+        "load_chapter_plan": 0.269,
+        "claim (dispatcher)": 0.119
+      },
+      "plans": {
+        "GET /books": [
+          {
+            "sql": "SELECT books.id, books.status, books.source_key, books.source_sha, books.size_bytes, books.format, books.title, books.authors, books.language, books.cover_key, books.description, books.publisher, books.published_year, books.isbn, books.series, books.series_index, books.tags, books.spoken_title, book",
+            "execution_ms": 1.675,
+            "seq_scans": [
+              "chapter_audio",
+              "renders",
+              "books",
+              "playback_progress"
+            ],
+            "plan": "Sort  (cost=277.31..277.57 rows=101 width=539) (actual time=1.623..1.629 rows=101 loops=1)\n  Sort Key: playback_progress.updated_at DESC NULLS LAST, books.created_at DESC, books.id\n  Sort Method: quicksort  Memory: 58kB\n  Buffers: shared hit=153\n  ->  Hash Left Join  (cost=268.83..273.95 rows=101 width=539) (actual time=1.470..1.561 rows=101 loops=1)\n        Hash Cond: (books.id = playback_progress.book_id)\n        Buffers: shared hit=153\n        ->  Hash Right Join  (cost=264.55..269.40 rows=101 width=474) (actual time=1.450..1.523 rows=101 loops=1)\n              Hash Cond: (renders.book_id = books.id)\n              Buffers: shared hit=151\n              ->  Hash Right Join  (cost=258.28..262.86 rows=101 width=48) (actual time=1.423..1.471 rows=101 loops=1)\n                    Hash Cond: (chapter_audio.render_id = renders.id)\n                    Buffers: shared hit=147\n                    ->  HashAggregate  (cost=252.00..254.02 rows=202 width=32) (actual time=1.388..1.409 rows=202 loops=1)\n                          Group Key: chapter_audio.render_id\n                          Batches: 1  Memory Usage: 64kB\n                          Buffers: shared hit=144\n                          ->  Seq Scan on chapter_audio  (cost=0.00..198.00 rows=5400 width=22) (actual time=0.003..0.469 rows=5400 loops=1)\n                                Buffers: shared hit=144\n                    ->  Hash  (cost=5.02..5.02 rows=101 width=32) (actual time=0.032..0.032 rows=101 loops=1)\n                          Buckets: 1024  Batches: 1  Memory Usage: 15kB\n                          Buffers: shared hit=3\n                          ->  Seq Scan on renders  (cost=0.00..5.02 rows=101 width=32) (actual time=0.004..0.020 rows=101 loops=1)\n                                Filter: is_default\n                                Rows Removed by Filter: 101\n                                Buffers: shared hit=3\n              ->  Hash  (cost=5.01..5.01 rows=101 width=442) (actual time=0.025..0.025 rows=101 loops=1)\n                    Buckets: 1024  Batches: 1  Memory Usage: 33kB\n                    Buffers: shared hit=4\n                    ->  Seq Scan on books  (cost=0.00..5.01 rows=101 width=442) (actual time=0.005..0.014 rows=101 loops=1)\n                          Buffers: shared hit=4\n        ->  Hash  (cost=3.01..3.01 rows=101 width=65) (actual time=0.018..0.018 rows=101 loops=1)\n              Buckets: 1024  Batches: 1  Memory Usage: 19kB\n              Buffers: shared hit=2\n              ->  Seq Scan on playback_progress  (cost=0.00..3.01 rows=101 width=65) (actual time=0.002..0.008 rows=101 loops=1)\n                    Buffers: shared hit=2\nPlanning:\n  Buffers: shared hit=8\nPlanning Time: 0.222 ms\nExecution Time: 1.675 ms"
+          },
+          {
+            "sql": "SELECT devices.id, devices.user_id, devices.name, devices.refresh_hash, devices.refresh_expires_at, devices.push_token, devices.last_seen_at, devices.revoked_at FROM devices WHERE devices.id = %(pk_1)s::UUID",
+            "execution_ms": 0.017,
+            "seq_scans": [
+              "devices"
+            ],
+            "plan": "Seq Scan on devices  (cost=0.00..1.56 rows=1 width=152) (actual time=0.008..0.008 rows=1 loops=1)\n  Filter: (id = 'c9d8d96e-77c3-4335-bd3f-87d6de8a0b00'::uuid)\n  Buffers: shared hit=1\nPlanning Time: 0.033 ms\nExecution Time: 0.017 ms"
+          }
+        ],
+        "GET /processing": [
+          {
+            "sql": "SELECT jobs.render_id, bool_or(jobs.status = %(status_1)s::VARCHAR) AS bool_or_1, min(jobs.priority) AS min_1, min(jobs.created_at) AS min_2 FROM jobs JOIN renders ON renders.id = jobs.render_id JOIN books ON books.id = renders.book_id WHERE jobs.render_id IN (%(render_id_1_1)s::UUID, %(render_id_1_",
+            "execution_ms": 5.067,
+            "seq_scans": [
+              "renders",
+              "books"
+            ],
+            "plan": "HashAggregate  (cost=434.50..436.37 rows=187 width=29) (actual time=4.984..5.013 rows=101 loops=1)\n  Group Key: jobs.render_id\n  Batches: 1  Memory Usage: 48kB\n  Buffers: shared hit=92\n  ->  Hash Join  (cost=51.27..428.06 rows=515 width=33) (actual time=0.355..3.940 rows=2700 loops=1)\n        Hash Cond: (renders.book_id = books.id)\n        Buffers: shared hit=92\n        ->  Hash Join  (cost=44.75..420.13 rows=515 width=49) (actual time=0.288..2.964 rows=2700 loops=1)\n              Hash Cond: (jobs.render_id = renders.id)\n              Buffers: shared hit=88\n              ->  Bitmap Heap Scan on jobs  (cost=37.20..411.20 rows=515 width=33) (actual time=0.157..1.549 rows=2700 loops=1)\n                    Recheck Cond: (status = ANY ('{queued,running}'::text[]))\n                    Filter: ((kind = ANY ('{synth_chapter,assemble_chapter}'::text[])) AND (render_id = ANY ('{7055fcec-2c8e-4b5e-a999-03bbb180d403,ab1ca1f4-44a3-47ec-9589-90044abb4d42,182e1841-0a49-4f3b-8901-6c108bdb8b04,2d869af8-d9d3-4102-aafb-dd266e1acaa6,b0eaa0f1-a8b5-4f0b-9c69-1c44746425ff,74e592bd-4e4d-40e1-ab23-013ed32b4480,e428323c-1ba8-46a6-8053-2472600e3a9c,3bfa86a1-4639-4a7d-a7b4-e8df7d71e6e1,b04c9600-ed4c-4756-9e32-ec25b6643307,dc2b9cad-13f1-413e-9519-1b461cd5de3b,d94540d4-7cec-49ab-bffe-3829b636c224,b4af07bc-c99e-47dc-821e-4cdc45bd733c,1ab4d844-3afc-4c79-9a46-2e06aeb4e416,4593216f-0589-4023-aca9-54e9c8d0af05,54242f66-18d5-4538-affa-514b92950a07,8bcc676a-8e5e-4447-b641-67798d33257a,00a14c01-b0ba-403a-bc12-cbbc64f2476b,a94ee880-4bad-4e19-aff0-6eb2515ec079,7597f205-88dd-423f-8727-23f7e4e4bca7,c3c2bccb-3089-472b-bb57-e056d339a56e,ffa74868-07d5-44a0-be1a-58bc5248423c,00c79aee-41ce-43ed-b46e-13e13b191940,cc312d00-8043-43d3-9a17-d1d7fb7869ce,3a99df14-c393-447c-9f72-24f4b6532b11,4ab08e82-67c0-4019-89b2-5451992fe1af,1516d9fb-97dd-4ff0-ade4-f37ffa4becf2,9de7d391-de3e-42f4-91fd-53ec4e2b35af,66ff3f96-5173-47f4-a441-2fe301d0c127,9efe0c34-451f-4d55-9d20-4a55ad090650,c4dfc35f-a87a-4d67-b9cb-31df0718cf5f,886bb916-513d-4acd-a1ed-d87a82e29089,6d1263dc-d600-401f-9318-51321b20bbcf,e76361d0-37c8-4db7-88df-1c6d15eb2605,f4d957f8-542f-4d57-a838-990300997050,b37b3204-fc98-4d20-9652-34be0a5cc13a,8014c49c-fb08-494b-81d6-9574c8f0f176,793db2b8-96a2-40a9-8905-a88bf310b0b0,32e4fcc2-51c5-4166-aac5-20e5fccc7a03,4b527b91-4b4b-498e-8f9c-00022cbb36a0,150c33a9-33c4-4f66-9186-1caa2046ab97,00e4ffe3-bcaf-4e32-8b82-3fae5b513928,1e37fff2-e544-43a7-a735-ca9bcba92fb4,e9fb0b7f-a38c-4b83-82b0-33ca964ae9d1,b5367709-4166-4fa2-84d2-5e93f3225c63,907f33ad-4f2d-44f5-827d-740e2aca2045,4132a6e2-36c3-4a45-9c38-17e94c460618,d7738896-cf22-4823-aa06-32c0c10f902d,336f17b4-df71-4aa8-b4ae-7b2a2226ff72,2c934eef-8992-416a-a7a4-01e4b83815bb,b00011f6-7a4c-4337-994e-214bf05942a9,85140614-5a21-4a71-8548-05fee5762200,068c623e-39f0-4635-8a35-70fb365887ef,79662591-400c-42e2-b6ec-1aa72014ef70,2274c17d-1e7e-4172-94df-19f02ac694a1,58590bc3-698e-4321-a12e-d73ef62382b1,ddd669cf-81b8-46d6-8da3-423ea71f7592,f7201602-b717-4e05-871d-57cf70a2425c,582f8912-4453-48b7-8177-8dc2f9b17415,c601e451-4f52-4e15-b664-cd04e2f7b322,a096c5da-1fb3-411f-9143-47b1385c609b,f79a4b1b-744f-420f-83cc-410e55d69339,39444d18-7514-4555-97b9-c80334bdd02e,d7c34937-3e3f-4e46-8642-df7c4fc6d477,1247bbd8-40e3-415a-ba68-764b5e4e1c23,fb23f3b6-8444-4ce7-b4bf-c9319695f636,cd3bd3b4-d09d-4929-94c7-7011ac7cf6bb,56715f19-dca7-433f-9666-2400eff49d03,0a92b6a1-d269-4f65-9297-8890c17cbc00,7584aadf-8089-4b10-9623-b9eea6aa6da8,7d6afdf2-2629-4a11-b760-3362b7a8b95a,ab44bc1d-0f3e-43f0-b55e-71fd3dee1f97,484d7fb1-76d7-46a8-87a4-2e13ca2053cd,22c53e0c-0578-4ff1-a7b5-877a66a543f6,438af186-181f-485a-ba35-787625e77ccd,b04789b3-b8cc-4ddb-a341-a7968069b6d6,67d839fb-0881-4e92-95e2-0b83f1b04c44,3440f324-9d6a-45dc-8a22-d65cb6fae902,35b3523b-908b-4c9d-96d5-d96cf00b909b,a5c46c37-d27b-4d6c-92e7-b90ba662611c,1a673ddc-c25a-4c23-b3b0-4d1e47e9a095,6367c6db-b1a8-4ae4-9534-c0283dc84c92,838c97db-e180-47a4-a004-43a0b8b8e253,c7561869-5e6e-4854-adcb-e1bfc65b35a7,a2dcd5ed-7faa-4cfa-a35e-93acb5ac0cfe,74486b41-3567-4913-ad82-92abd397c82b,3bb80134-73b7-4f12-a748-3939fc520054,2a75180d-4bd4-4e73-aed2-b851caa1b1e1,eba4141b-0b35-4dd1-b843-6c48e48ffdbe,bc6d414c-dec4-409a-833b-ed8a85785716,fed9c024-b539-4f47-8761-c6815482845f,b9c8a3a5-da49-48a2-a907-239a990dcbff,65607846-a5e1-439f-b87d-562f6cbdac8e,44c350d6-5d62-418f-93e2-4d0cd9d05dfe,45d321fc-f502-4b02-92fb-70b2f19c459c,9a1d241e-877a-4ba8-93e5-4439f3d4a239,a55448e0-1b1b-4efe-9f4b-ea08863917af,f7573620-7d81-43fb-a4a6-22d1f556a407,0f1ad99a-9d05-42bf-99b7-a8902cf19b1d,91977ac6-308a-47ca-96e7-40493ba7dbf7,708479e2-8c0e-4e38-bf40-e546a2b789ee,d75261f8-64e6-4f4d-9209-5a3a13eaf8e8}'::uuid[])))\n                    Heap Blocks: exact=80\n                    Buffers: shared hit=85\n                    ->  Bitmap Index Scan on ix_jobs_status_heartbeat_at  (cost=0.00..36.82 rows=2700 width=0) (actual time=0.130..0.130 rows=3033 loops=1)\n                          Index Cond: (status = ANY ('{queued,running}'::text[]))\n                          Buffers: shared hit=5\n              ->  Hash  (cost=5.02..5.02 rows=202 width=32) (actual time=0.127..0.127 rows=202 loops=1)\n                    Buckets: 1024  Batches: 1  Memory Usage: 21kB\n                    Buffers: shared hit=3\n                    ->  Seq Scan on renders  (cost=0.00..5.02 rows=202 width=32) (actual time=0.005..0.057 rows=202 loops=1)\n                          Filter: ((paused IS FALSE) AND (cancelled_at IS NULL))\n                          Buffers: shared hit=3\n        ->  Hash  (cost=5.26..5.26 rows=101 width=16) (actual time=0.063..0.063 rows=101 loops=1)\n              Buckets: 1024  Batches: 1  Memory Usage: 13kB\n              Buffers: shared hit=4\n              ->  Seq Scan on books  (cost=0.00..5.26 rows=101 width=16) (actual time=0.010..0.036 rows=101 loops=1)\n                    Filter: (status <> 'review'::text)\n                    Buffers: shared hit=4\nPlanning:\n  Buffers: shared hit=10\nPlanning Time: 0.597 ms\nExecution Time: 5.067 ms"
+          },
+          {
+            "sql": "SELECT jobs.id, jobs.priority, jobs.created_at, jobs.status, renders.id AS id_1, renders.book_id, renders.voice_id, renders.engine, renders.engine_version, renders.is_default, renders.paused, renders.created_at AS created_at_1, renders.cancelled_at, voices.id AS id_2, voices.name, voices.kind, voice",
+            "execution_ms": 4.717,
+            "seq_scans": [
+              "chapters",
+              "chapter_audio",
+              "voices",
+              "renders",
+              "books"
+            ],
+            "plan": "Hash Join  (cost=427.81..817.10 rows=1337 width=268) (actual time=2.402..4.578 rows=2700 loops=1)\n  Hash Cond: (jobs.render_id = renders.id)\n  Buffers: shared hit=270\n  ->  Hash Left Join  (cost=409.90..780.93 rows=1337 width=73) (actual time=2.217..3.732 rows=2700 loops=1)\n        Hash Cond: ((jobs.render_id = chapter_audio.render_id) AND (jobs.chapter_id = chapter_audio.chapter_id))\n        Buffers: shared hit=262\n        ->  Hash Join  (cost=130.90..494.91 rows=1337 width=81) (actual time=0.713..1.720 rows=2700 loops=1)\n              Hash Cond: (jobs.chapter_id = chapters.id)\n              Buffers: shared hit=118\n              ->  Bitmap Heap Scan on jobs  (cost=37.15..397.65 rows=1337 width=57) (actual time=0.077..0.485 rows=2700 loops=1)\n                    Recheck Cond: (status = ANY ('{queued,running}'::text[]))\n                    Filter: (kind = 'synth_chapter'::text)\n                    Heap Blocks: exact=80\n                    Buffers: shared hit=85\n                    ->  Bitmap Index Scan on ix_jobs_status_heartbeat_at  (cost=0.00..36.82 rows=2700 width=0) (actual time=0.065..0.065 rows=3033 loops=1)\n                          Index Cond: (status = ANY ('{queued,running}'::text[]))\n                          Buffers: shared hit=5\n              ->  Hash  (cost=60.00..60.00 rows=2700 width=24) (actual time=0.610..0.611 rows=2700 loops=1)\n                    Buckets: 4096  Batches: 1  Memory Usage: 180kB\n                    Buffers: shared hit=33\n                    ->  Seq Scan on chapters  (cost=0.00..60.00 rows=2700 width=24) (actual time=0.005..0.273 rows=2700 loops=1)\n                          Buffers: shared hit=33\n        ->  Hash  (cost=198.00..198.00 rows=5400 width=40) (actual time=1.493..1.493 rows=5400 loops=1)\n              Buckets: 8192  Batches: 1  Memory Usage: 444kB\n              Buffers: shared hit=144\n              ->  Seq Scan on chapter_audio  (cost=0.00..198.00 rows=5400 width=40) (actual time=0.005..0.630 rows=5400 loops=1)\n                    Buffers: shared hit=144\n  ->  Hash  (cost=15.38..15.38 rows=202 width=211) (actual time=0.181..0.182 rows=202 loops=1)\n        Buckets: 1024  Batches: 1  Memory Usage: 45kB\n        Buffers: shared hit=8\n        ->  Hash Join  (cost=6.27..15.38 rows=202 width=211) (actual time=0.049..0.129 rows=202 loops=1)\n              Hash Cond: (renders.book_id = books.id)\n              Buffers: shared hit=8\n              ->  Nested Loop  (cost=0.00..8.55 rows=202 width=205) (actual time=0.012..0.058 rows=202 loops=1)\n                    Join Filter: (voices.id = renders.voice_id)\n                    Buffers: shared hit=4\n                    ->  Seq Scan on voices  (cost=0.00..1.01 rows=1 width=132) (actual time=0.006..0.007 rows=1 loops=1)\n                          Buffers: shared hit=1\n                    ->  Seq Scan on renders  (cost=0.00..5.02 rows=202 width=73) (actual time=0.003..0.017 rows=202 loops=1)\n                          Buffers: shared hit=3\n              ->  Hash  (cost=5.01..5.01 rows=101 width=22) (actual time=0.031..0.031 rows=101 loops=1)\n                    Buckets: 1024  Batches: 1  Memory Usage: 14kB\n                    Buffers: shared hit=4\n                    ->  Seq Scan on books  (cost=0.00..5.01 rows=101 width=22) (actual time=0.005..0.017 rows=101 loops=1)\n                          Buffers: shared hit=4\nPlanning:\n  Buffers: shared hit=40\nPlanning Time: 0.559 ms\nExecution Time: 4.717 ms"
+          },
+          {
+            "sql": "SELECT books.id, books.status, books.source_key, books.source_sha, books.size_bytes, books.format, books.title, books.authors, books.language, books.cover_key, books.description, books.publisher, books.published_year, books.isbn, books.series, books.series_index, books.tags, books.spoken_title, book",
+            "execution_ms": 3.374,
+            "seq_scans": [
+              "renders",
+              "books",
+              "chapter_audio"
+            ],
+            "plan": "Hash Right Join  (cost=6.27..11.56 rows=50 width=515) (actual time=3.068..3.259 rows=101 loops=1)\n  Hash Cond: (renders.book_id = books.id)\n  Filter: ((books.status = ANY ('{uploading,uploaded,review,failed}'::text[])) OR ((books.status = 'ready'::text) AND (renders.id IS NOT NULL) AND (ANY (renders.id = (hashed SubPlan 2).col1))))\n  Buffers: shared hit=151\n  ->  Seq Scan on renders  (cost=0.00..5.02 rows=101 width=73) (actual time=0.011..0.057 rows=101 loops=1)\n        Filter: is_default\n        Rows Removed by Filter: 101\n        Buffers: shared hit=3\n  ->  Hash  (cost=5.01..5.01 rows=101 width=442) (actual time=0.088..0.089 rows=101 loops=1)\n        Buckets: 1024  Batches: 1  Memory Usage: 33kB\n        Buffers: shared hit=4\n        ->  Seq Scan on books  (cost=0.00..5.01 rows=101 width=442) (actual time=0.018..0.047 rows=101 loops=1)\n              Buffers: shared hit=4\n  SubPlan 2\n    ->  Seq Scan on chapter_audio  (cost=0.00..211.50 rows=2700 width=16) (actual time=0.010..1.976 rows=2700 loops=1)\n          Filter: (status <> 'done'::text)\n          Rows Removed by Filter: 2700\n          Buffers: shared hit=144\nPlanning Time: 0.433 ms\nExecution Time: 3.374 ms"
+          },
+          {
+            "sql": "SELECT chapter_audio.render_id, count(*) AS count_1, count(*) FILTER (WHERE chapter_audio.status = %(status_1)s::VARCHAR) AS anon_1, count(*) FILTER (WHERE chapter_audio.status IN (%(status_2_1)s::VARCHAR, %(status_2_2)s::VARCHAR)) AS anon_2, count(*) FILTER (WHERE chapter_audio.status IN (%(status_",
+            "execution_ms": 2.825,
+            "seq_scans": [
+              "chapter_audio",
+              "chapters"
+            ],
+            "plan": "HashAggregate  (cost=474.60..476.62 rows=202 width=89) (actual time=2.773..2.793 rows=101 loops=1)\n  Group Key: chapter_audio.render_id\n  Batches: 1  Memory Usage: 64kB\n  Buffers: shared hit=177\n  ->  Hash Join  (cost=94.00..326.10 rows=2700 width=38) (actual time=0.643..1.893 rows=2700 loops=1)\n        Hash Cond: (chapter_audio.chapter_id = chapters.id)\n        Buffers: shared hit=177\n        ->  Seq Scan on chapter_audio  (cost=0.25..225.25 rows=2700 width=46) (actual time=0.015..0.741 rows=2700 loops=1)\n              Filter: (render_id = ANY ('{7055fcec-2c8e-4b5e-a999-03bbb180d403,ab1ca1f4-44a3-47ec-9589-90044abb4d42,182e1841-0a49-4f3b-8901-6c108bdb8b04,2d869af8-d9d3-4102-aafb-dd266e1acaa6,b0eaa0f1-a8b5-4f0b-9c69-1c44746425ff,74e592bd-4e4d-40e1-ab23-013ed32b4480,e428323c-1ba8-46a6-8053-2472600e3a9c,3bfa86a1-4639-4a7d-a7b4-e8df7d71e6e1,b04c9600-ed4c-4756-9e32-ec25b6643307,dc2b9cad-13f1-413e-9519-1b461cd5de3b,d94540d4-7cec-49ab-bffe-3829b636c224,b4af07bc-c99e-47dc-821e-4cdc45bd733c,1ab4d844-3afc-4c79-9a46-2e06aeb4e416,4593216f-0589-4023-aca9-54e9c8d0af05,54242f66-18d5-4538-affa-514b92950a07,8bcc676a-8e5e-4447-b641-67798d33257a,00a14c01-b0ba-403a-bc12-cbbc64f2476b,a94ee880-4bad-4e19-aff0-6eb2515ec079,7597f205-88dd-423f-8727-23f7e4e4bca7,c3c2bccb-3089-472b-bb57-e056d339a56e,ffa74868-07d5-44a0-be1a-58bc5248423c,00c79aee-41ce-43ed-b46e-13e13b191940,cc312d00-8043-43d3-9a17-d1d7fb7869ce,3a99df14-c393-447c-9f72-24f4b6532b11,4ab08e82-67c0-4019-89b2-5451992fe1af,1516d9fb-97dd-4ff0-ade4-f37ffa4becf2,9de7d391-de3e-42f4-91fd-53ec4e2b35af,66ff3f96-5173-47f4-a441-2fe301d0c127,9efe0c34-451f-4d55-9d20-4a55ad090650,c4dfc35f-a87a-4d67-b9cb-31df0718cf5f,886bb916-513d-4acd-a1ed-d87a82e29089,6d1263dc-d600-401f-9318-51321b20bbcf,e76361d0-37c8-4db7-88df-1c6d15eb2605,f4d957f8-542f-4d57-a838-990300997050,b37b3204-fc98-4d20-9652-34be0a5cc13a,8014c49c-fb08-494b-81d6-9574c8f0f176,793db2b8-96a2-40a9-8905-a88bf310b0b0,32e4fcc2-51c5-4166-aac5-20e5fccc7a03,4b527b91-4b4b-498e-8f9c-00022cbb36a0,150c33a9-33c4-4f66-9186-1caa2046ab97,00e4ffe3-bcaf-4e32-8b82-3fae5b513928,1e37fff2-e544-43a7-a735-ca9bcba92fb4,e9fb0b7f-a38c-4b83-82b0-33ca964ae9d1,b5367709-4166-4fa2-84d2-5e93f3225c63,907f33ad-4f2d-44f5-827d-740e2aca2045,4132a6e2-36c3-4a45-9c38-17e94c460618,d7738896-cf22-4823-aa06-32c0c10f902d,336f17b4-df71-4aa8-b4ae-7b2a2226ff72,2c934eef-8992-416a-a7a4-01e4b83815bb,b00011f6-7a4c-4337-994e-214bf05942a9,85140614-5a21-4a71-8548-05fee5762200,068c623e-39f0-4635-8a35-70fb365887ef,79662591-400c-42e2-b6ec-1aa72014ef70,2274c17d-1e7e-4172-94df-19f02ac694a1,58590bc3-698e-4321-a12e-d73ef62382b1,ddd669cf-81b8-46d6-8da3-423ea71f7592,f7201602-b717-4e05-871d-57cf70a2425c,582f8912-4453-48b7-8177-8dc2f9b17415,c601e451-4f52-4e15-b664-cd04e2f7b322,a096c5da-1fb3-411f-9143-47b1385c609b,f79a4b1b-744f-420f-83cc-410e55d69339,39444d18-7514-4555-97b9-c80334bdd02e,d7c34937-3e3f-4e46-8642-df7c4fc6d477,1247bbd8-40e3-415a-ba68-764b5e4e1c23,fb23f3b6-8444-4ce7-b4bf-c9319695f636,cd3bd3b4-d09d-4929-94c7-7011ac7cf6bb,56715f19-dca7-433f-9666-2400eff49d03,0a92b6a1-d269-4f65-9297-8890c17cbc00,7584aadf-8089-4b10-9623-b9eea6aa6da8,7d6afdf2-2629-4a11-b760-3362b7a8b95a,ab44bc1d-0f3e-43f0-b55e-71fd3dee1f97,484d7fb1-76d7-46a8-87a4-2e13ca2053cd,22c53e0c-0578-4ff1-a7b5-877a66a543f6,438af186-181f-485a-ba35-787625e77ccd,b04789b3-b8cc-4ddb-a341-a7968069b6d6,67d839fb-0881-4e92-95e2-0b83f1b04c44,3440f324-9d6a-45dc-8a22-d65cb6fae902,35b3523b-908b-4c9d-96d5-d96cf00b909b,a5c46c37-d27b-4d6c-92e7-b90ba662611c,1a673ddc-c25a-4c23-b3b0-4d1e47e9a095,6367c6db-b1a8-4ae4-9534-c0283dc84c92,838c97db-e180-47a4-a004-43a0b8b8e253,c7561869-5e6e-4854-adcb-e1bfc65b35a7,a2dcd5ed-7faa-4cfa-a35e-93acb5ac0cfe,74486b41-3567-4913-ad82-92abd397c82b,3bb80134-73b7-4f12-a748-3939fc520054,2a75180d-4bd4-4e73-aed2-b851caa1b1e1,eba4141b-0b35-4dd1-b843-6c48e48ffdbe,bc6d414c-dec4-409a-833b-ed8a85785716,fed9c024-b539-4f47-8761-c6815482845f,b9c8a3a5-da49-48a2-a907-239a990dcbff,65607846-a5e1-439f-b87d-562f6cbdac8e,44c350d6-5d62-418f-93e2-4d0cd9d05dfe,45d321fc-f502-4b02-92fb-70b2f19c459c,9a1d241e-877a-4ba8-93e5-4439f3d4a239,a55448e0-1b1b-4efe-9f4b-ea08863917af,f7573620-7d81-43fb-a4a6-22d1f556a407,0f1ad99a-9d05-42bf-99b7-a8902cf19b1d,91977ac6-308a-47ca-96e7-40493ba7dbf7,708479e2-8c0e-4e38-bf40-e546a2b789ee,d75261f8-64e6-4f4d-9209-5a3a13eaf8e8}'::uuid[]))\n              Rows Removed by Filter: 2700\n              Buffers: shared hit=144\n        ->  Hash  (cost=60.00..60.00 rows=2700 width=24) (actual time=0.623..0.623 rows=2700 loops=1)\n              Buckets: 4096  Batches: 1  Memory Usage: 180kB\n              Buffers: shared hit=33\n              ->  Seq Scan on chapters  (cost=0.00..60.00 rows=2700 width=24) (actual time=0.005..0.291 rows=2700 loops=1)\n                    Buffers: shared hit=33\nPlanning:\n  Buffers: shared hit=6\nPlanning Time: 0.255 ms\nExecution Time: 2.825 ms"
+          }
+        ],
+        "GET /books/{id} (200 ch)": [
+          {
+            "sql": "SELECT chapters.id, chapters.book_id, chapters.idx, chapters.title, chapters.group_title, chapters.source_href, chapters.char_count, chapter_audio.render_id, chapter_audio.chapter_id, chapter_audio.status, chapter_audio.done_chars, chapter_audio.total_chars, chapter_audio.audio_key, chapter_audio.ti",
+            "execution_ms": 0.231,
+            "seq_scans": [],
+            "plan": "Sort  (cost=215.80..216.30 rows=200 width=406) (actual time=0.200..0.209 rows=200 loops=1)\n  Sort Key: chapters.idx\n  Sort Method: quicksort  Memory: 51kB\n  Buffers: shared hit=20\n  ->  Hash Right Join  (cost=53.66..208.15 rows=200 width=406) (actual time=0.069..0.140 rows=200 loops=1)\n        Hash Cond: (chapter_audio.chapter_id = chapters.id)\n        Buffers: shared hit=20\n        ->  Bitmap Heap Scan on chapter_audio  (cost=5.83..159.80 rows=200 width=308) (actual time=0.010..0.035 rows=200 loops=1)\n              Recheck Cond: (render_id = 'd75261f8-64e6-4f4d-9209-5a3a13eaf8e8'::uuid)\n              Heap Blocks: exact=11\n              Buffers: shared hit=13\n              ->  Bitmap Index Scan on ix_chapter_audio_render_id_status  (cost=0.00..5.78 rows=200 width=0) (actual time=0.006..0.006 rows=200 loops=1)\n                    Index Cond: (render_id = 'd75261f8-64e6-4f4d-9209-5a3a13eaf8e8'::uuid)\n                    Buffers: shared hit=2\n        ->  Hash  (cost=45.33..45.33 rows=200 width=98) (actual time=0.054..0.055 rows=200 loops=1)\n              Buckets: 1024  Batches: 1  Memory Usage: 25kB\n              Buffers: shared hit=7\n              ->  Bitmap Heap Scan on chapters  (cost=9.83..45.33 rows=200 width=98) (actual time=0.022..0.036 rows=200 loops=1)\n                    Recheck Cond: (book_id = '9652bae9-3524-4231-9401-0271e6880064'::uuid)\n                    Heap Blocks: exact=3\n                    Buffers: shared hit=7\n                    ->  Bitmap Index Scan on uq_chapters_book_id_idx  (cost=0.00..9.78 rows=200 width=0) (actual time=0.015..0.015 rows=200 loops=1)\n                          Index Cond: (book_id = '9652bae9-3524-4231-9401-0271e6880064'::uuid)\n                          Buffers: shared hit=4\nPlanning:\n  Buffers: shared hit=6\nPlanning Time: 0.117 ms\nExecution Time: 0.231 ms"
+          },
+          {
+            "sql": "SELECT renders.id, renders.book_id, renders.voice_id, renders.engine, renders.engine_version, renders.is_default, renders.paused, renders.created_at, renders.cancelled_at, voices.name FROM renders JOIN voices ON voices.id = renders.voice_id WHERE renders.book_id = %(book_id_1)s::UUID ORDER BY render",
+            "execution_ms": 0.03,
+            "seq_scans": [
+              "voices",
+              "renders"
+            ],
+            "plan": "Sort  (cost=6.57..6.58 rows=2 width=87) (actual time=0.022..0.023 rows=2 loops=1)\n  Sort Key: renders.created_at\n  Sort Method: quicksort  Memory: 25kB\n  Buffers: shared hit=4\n  ->  Nested Loop  (cost=0.00..6.56 rows=2 width=87) (actual time=0.017..0.018 rows=2 loops=1)\n        Join Filter: (voices.id = renders.voice_id)\n        Buffers: shared hit=4\n        ->  Seq Scan on voices  (cost=0.00..1.01 rows=1 width=30) (actual time=0.003..0.003 rows=1 loops=1)\n              Buffers: shared hit=1\n        ->  Seq Scan on renders  (cost=0.00..5.53 rows=2 width=73) (actual time=0.012..0.013 rows=2 loops=1)\n              Filter: (book_id = '9652bae9-3524-4231-9401-0271e6880064'::uuid)\n              Rows Removed by Filter: 200\n              Buffers: shared hit=3\nPlanning Time: 0.049 ms\nExecution Time: 0.030 ms"
+          },
+          {
+            "sql": "SELECT devices.id, devices.user_id, devices.name, devices.refresh_hash, devices.refresh_expires_at, devices.push_token, devices.last_seen_at, devices.revoked_at FROM devices WHERE devices.id = %(pk_1)s::UUID",
+            "execution_ms": 0.024,
+            "seq_scans": [
+              "devices"
+            ],
+            "plan": "Seq Scan on devices  (cost=0.00..1.56 rows=1 width=152) (actual time=0.008..0.008 rows=1 loops=1)\n  Filter: (id = 'c9d8d96e-77c3-4335-bd3f-87d6de8a0b00'::uuid)\n  Buffers: shared hit=1\nPlanning Time: 0.022 ms\nExecution Time: 0.024 ms"
+          },
+          {
+            "sql": "SELECT books.id, books.status, books.source_key, books.source_sha, books.size_bytes, books.format, books.title, books.authors, books.language, books.cover_key, books.description, books.publisher, books.published_year, books.isbn, books.series, books.series_index, books.tags, books.spoken_title, book",
+            "execution_ms": 0.018,
+            "seq_scans": [
+              "books"
+            ],
+            "plan": "Seq Scan on books  (cost=0.00..5.26 rows=1 width=442) (actual time=0.013..0.013 rows=1 loops=1)\n  Filter: (id = '9652bae9-3524-4231-9401-0271e6880064'::uuid)\n  Rows Removed by Filter: 100\n  Buffers: shared hit=4\nPlanning Time: 0.028 ms\nExecution Time: 0.018 ms"
+          }
+        ],
+        "PUT progress": [
+          {
+            "sql": "SELECT chapter_audio.chapter_id, chapter_audio.status FROM chapter_audio JOIN chapters ON chapters.id = chapter_audio.chapter_id WHERE chapter_audio.render_id = %(render_id_1)s::UUID AND chapters.idx > (SELECT chapters.idx FROM chapters WHERE chapters.id = %(id_1)s::UUID) AND (chapter_audio.status N",
+            "execution_ms": 0.43,
+            "seq_scans": [
+              "chapters"
+            ],
+            "plan": "Limit  (cost=149.05..149.06 rows=2 width=26) (actual time=0.415..0.417 rows=2 loops=1)\n  Buffers: shared hit=63\n  InitPlan 1\n    ->  Index Scan using pk_chapters on chapters chapters_1  (cost=0.28..8.30 rows=1 width=4) (actual time=0.003..0.003 rows=1 loops=1)\n          Index Cond: (id = '4c77b5cd-99ef-4391-b5e9-802794a22ebc'::uuid)\n          Buffers: shared hit=3\n  ->  Sort  (cost=140.76..140.77 rows=4 width=26) (actual time=0.415..0.416 rows=2 loops=1)\n        Sort Key: chapters.idx\n        Sort Method: top-N heapsort  Memory: 25kB\n        Buffers: shared hit=63\n        ->  Hash Join  (cost=71.60..140.72 rows=4 width=26) (actual time=0.123..0.410 rows=19 loops=1)\n              Hash Cond: (chapters.id = chapter_audio.chapter_id)\n              Buffers: shared hit=63\n              ->  Seq Scan on chapters  (cost=0.00..66.75 rows=900 width=20) (actual time=0.009..0.214 rows=2094 loops=1)\n                    Filter: (idx > (InitPlan 1).col1)\n                    Rows Removed by Filter: 606\n                    Buffers: shared hit=36\n              ->  Hash  (cost=71.45..71.45 rows=12 width=22) (actual time=0.046..0.046 rows=25 loops=1)\n                    Buckets: 1024  Batches: 1  Memory Usage: 10kB\n                    Buffers: shared hit=27\n                    ->  Bitmap Heap Scan on chapter_audio  (cost=4.47..71.45 rows=12 width=22) (actual time=0.011..0.041 rows=25 loops=1)\n                          Recheck Cond: (render_id = 'e76361d0-37c8-4db7-88df-1c6d15eb2605'::uuid)\n                          Filter: (status <> ALL ('{done,failed}'::text[]))\n                          Heap Blocks: exact=25\n                          Buffers: shared hit=27\n                          ->  Bitmap Index Scan on ix_chapter_audio_render_id_status  (cost=0.00..4.47 rows=25 width=0) (actual time=0.005..0.006 rows=25 loops=1)\n                                Index Cond: (render_id = 'e76361d0-37c8-4db7-88df-1c6d15eb2605'::uuid)\n                                Buffers: shared hit=2\nPlanning:\n  Buffers: shared hit=6\nPlanning Time: 0.129 ms\nExecution Time: 0.430 ms"
+          },
+          {
+            "sql": "INSERT INTO playback_progress (book_id, render_id, chapter_id, position_ms, speed, finished, updated_at) VALUES (%(book_id)s::UUID, %(render_id)s::UUID, %(chapter_id)s::UUID, %(position_ms)s::INTEGER, %(speed)s, %(finished)s, %(updated_at)s::TIMESTAMP WITH TIME ZONE) ON CONFLICT (book_id) DO UPDATE ",
+            "execution_ms": 0.053,
+            "seq_scans": [],
+            "plan": "Insert on playback_progress  (cost=0.00..0.01 rows=1 width=65) (actual time=0.042..0.043 rows=0 loops=1)\n  Conflict Resolution: UPDATE\n  Conflict Arbiter Indexes: pk_playback_progress\n  Conflict Filter: (playback_progress.updated_at < excluded.updated_at)\n  Rows Removed by Conflict Filter: 1\n  Tuples Inserted: 0\n  Conflicting Tuples: 1\n  Buffers: shared hit=3\n  ->  Result  (cost=0.00..0.01 rows=1 width=65) (actual time=0.000..0.001 rows=1 loops=1)\nPlanning Time: 0.014 ms\nExecution Time: 0.053 ms"
+          },
+          {
+            "sql": "UPDATE jobs SET priority=%(priority)s::INTEGER WHERE jobs.render_id = %(render_id_1)s::UUID AND jobs.status IN (%(status_1_1)s::VARCHAR, %(status_1_2)s::VARCHAR) AND jobs.priority != %(priority_1)s::INTEGER AND jobs.chapter_id IN (%(chapter_id_1_1)s::UUID, %(chapter_id_1_2)s::UUID) AND jobs.priority",
+            "execution_ms": 0.038,
+            "seq_scans": [],
+            "plan": "Update on jobs  (cost=13.36..17.38 rows=1 width=10) (actual time=0.029..0.029 rows=0 loops=1)\n  Buffers: shared hit=7\n  ->  Bitmap Heap Scan on jobs  (cost=13.36..17.38 rows=1 width=10) (actual time=0.028..0.029 rows=0 loops=1)\n        Recheck Cond: ((render_id = 'e76361d0-37c8-4db7-88df-1c6d15eb2605'::uuid) AND (chapter_id = ANY ('{faf02c6c-e7ff-4617-9c20-08fc7fc221ef,f559433b-00a1-4b6c-91e1-a84699302396}'::uuid[])))\n        Filter: ((status = ANY ('{queued,running}'::text[])) AND (priority <> 5) AND (priority > 5))\n        Rows Removed by Filter: 2\n        Heap Blocks: exact=3\n        Buffers: shared hit=7\n        ->  BitmapAnd  (cost=13.36..13.36 rows=1 width=0) (actual time=0.015..0.015 rows=0 loops=1)\n              Buffers: shared hit=4\n              ->  Bitmap Index Scan on ix_jobs_render_id  (cost=0.00..4.48 rows=26 width=0) (actual time=0.007..0.007 rows=31 loops=1)\n                    Index Cond: (render_id = 'e76361d0-37c8-4db7-88df-1c6d15eb2605'::uuid)\n                    Buffers: shared hit=2\n              ->  Bitmap Index Scan on ix_jobs_chapter_id  (cost=0.00..8.63 rows=8 width=0) (actual time=0.007..0.007 rows=10 loops=1)\n                    Index Cond: (chapter_id = ANY ('{faf02c6c-e7ff-4617-9c20-08fc7fc221ef,f559433b-00a1-4b6c-91e1-a84699302396}'::uuid[]))\n                    Buffers: shared hit=2\nPlanning Time: 0.057 ms\nExecution Time: 0.038 ms"
+          },
+          {
+            "sql": "SELECT renders.cancelled_at FROM renders WHERE renders.id = %(id_1)s::UUID",
+            "execution_ms": 0.031,
+            "seq_scans": [
+              "renders"
+            ],
+            "plan": "Seq Scan on renders  (cost=0.00..5.53 rows=1 width=8) (actual time=0.008..0.014 rows=1 loops=1)\n  Filter: (id = 'e76361d0-37c8-4db7-88df-1c6d15eb2605'::uuid)\n  Rows Removed by Filter: 201\n  Buffers: shared hit=3\nPlanning Time: 0.019 ms\nExecution Time: 0.031 ms"
+          }
+        ],
+        "load_chapter_plan": [
+          {
+            "sql": "SELECT segments.id, segments.chapter_id, segments.idx, segments.para_idx, segments.kind, segments.text_display, segments.text_tts, segments.text_hash, segments.pause_after_ms FROM segments WHERE segments.chapter_id = %(chapter_id_1)s::UUID ORDER BY segments.idx",
+            "execution_ms": 0.269,
+            "seq_scans": [],
+            "plan": "Sort  (cost=348.36..348.59 rows=90 width=460) (actual time=0.252..0.257 rows=90 loops=1)\n  Sort Key: idx\n  Sort Method: quicksort  Memory: 67kB\n  Buffers: shared hit=94\n  ->  Bitmap Heap Scan on segments  (cost=5.12..345.44 rows=90 width=460) (actual time=0.028..0.237 rows=90 loops=1)\n        Recheck Cond: (chapter_id = '4c77b5cd-99ef-4391-b5e9-802794a22ebc'::uuid)\n        Heap Blocks: exact=90\n        Buffers: shared hit=94\n        ->  Bitmap Index Scan on uq_segments_chapter_id_idx  (cost=0.00..5.09 rows=90 width=0) (actual time=0.018..0.018 rows=90 loops=1)\n              Index Cond: (chapter_id = '4c77b5cd-99ef-4391-b5e9-802794a22ebc'::uuid)\n              Buffers: shared hit=4\nPlanning Time: 0.037 ms\nExecution Time: 0.269 ms"
+          },
+          {
+            "sql": "SELECT renders.id, renders.book_id, renders.voice_id, renders.engine, renders.engine_version, renders.is_default, renders.paused, renders.created_at, renders.cancelled_at, voices.id AS id_1, voices.name, voices.kind, voices.engine AS engine_1, voices.ref_audio_key, voices.ref_transcript, voices.para",
+            "execution_ms": 0.046,
+            "seq_scans": [
+              "renders",
+              "voices"
+            ],
+            "plan": "Nested Loop  (cost=0.28..14.86 rows=1 width=303) (actual time=0.024..0.032 rows=1 loops=1)\n  Join Filter: (chapters.book_id = renders.book_id)\n  Buffers: shared hit=7\n  ->  Nested Loop  (cost=0.00..6.55 rows=1 width=205) (actual time=0.015..0.022 rows=1 loops=1)\n        Join Filter: (voices.id = renders.voice_id)\n        Buffers: shared hit=4\n        ->  Seq Scan on renders  (cost=0.00..5.53 rows=1 width=73) (actual time=0.011..0.018 rows=1 loops=1)\n              Filter: (id = 'e76361d0-37c8-4db7-88df-1c6d15eb2605'::uuid)\n              Rows Removed by Filter: 201\n              Buffers: shared hit=3\n        ->  Seq Scan on voices  (cost=0.00..1.01 rows=1 width=132) (actual time=0.003..0.003 rows=1 loops=1)\n              Buffers: shared hit=1\n  ->  Index Scan using pk_chapters on chapters  (cost=0.28..8.30 rows=1 width=98) (actual time=0.008..0.008 rows=1 loops=1)\n        Index Cond: (id = '4c77b5cd-99ef-4391-b5e9-802794a22ebc'::uuid)\n        Buffers: shared hit=3\nPlanning Time: 0.124 ms\nExecution Time: 0.046 ms"
+          }
+        ],
+        "claim (dispatcher)": [
+          {
+            "sql": "SELECT jobs.id FROM jobs WHERE jobs.status = %(status_1)s::VARCHAR AND jobs.run_after <= now() AND jobs.kind IN (%(kind_1_1)s::VARCHAR, %(kind_1_2)s::VARCHAR) AND NOT (EXISTS (SELECT * FROM renders WHERE renders.id = jobs.render_id AND (renders.paused OR renders.cancelled_at IS NOT NULL))) ORDER BY ",
+            "execution_ms": 0.119,
+            "seq_scans": [
+              "renders"
+            ],
+            "plan": "Limit  (cost=1.51..2.58 rows=1 width=32) (actual time=0.102..0.103 rows=1 loops=1)\n  Buffers: shared hit=42\n  ->  LockRows  (cost=1.51..1419.73 rows=1330 width=32) (actual time=0.102..0.102 rows=1 loops=1)\n        Buffers: shared hit=42\n        ->  Incremental Sort  (cost=1.51..1406.43 rows=1330 width=32) (actual time=0.096..0.096 rows=1 loops=1)\n              Sort Key: jobs.priority, jobs.created_at, jobs.id\n              Presorted Key: jobs.priority, jobs.created_at\n              Full-sort Groups: 1  Sort Method: quicksort  Average Memory: 26kB  Peak Memory: 26kB\n              Buffers: shared hit=41\n              ->  Nested Loop Anti Join  (cost=0.28..1354.42 rows=1330 width=32) (actual time=0.056..0.081 rows=33 loops=1)\n                    Join Filter: (renders.id = jobs.render_id)\n                    Buffers: shared hit=38\n                    ->  Index Scan using ix_jobs_queued_priority_created_at on jobs  (cost=0.28..1329.34 rows=1337 width=42) (actual time=0.027..0.045 rows=33 loops=1)\n                          Filter: ((kind = ANY ('{synth_chapter,voice_preview}'::text[])) AND (status = 'queued'::text) AND (run_after <= now()))\n                          Buffers: shared hit=35\n                    ->  Materialize  (cost=0.00..5.02 rows=1 width=22) (actual time=0.001..0.001 rows=0 loops=33)\n                          Buffers: shared hit=3\n                          ->  Seq Scan on renders  (cost=0.00..5.02 rows=1 width=22) (actual time=0.022..0.022 rows=0 loops=1)\n                                Filter: (paused OR (cancelled_at IS NOT NULL))\n                                Rows Removed by Filter: 202\n                                Buffers: shared hit=3\nPlanning:\n  Buffers: shared hit=18\nPlanning Time: 0.156 ms\nExecution Time: 0.119 ms"
+          },
+          {
+            "sql": "UPDATE jobs SET status=%(status)s::VARCHAR, locked_at=now(), heartbeat_at=now() WHERE jobs.id = %(id_1)s::BIGINT AND jobs.status = ANY (%(allowed_from)s::TEXT[]) RETURNING jobs.id, jobs.kind, jobs.payload, jobs.render_id, jobs.chapter_id, jobs.priority, jobs.status, jobs.attempts, jobs.last_error, j",
+            "execution_ms": 0.064,
+            "seq_scans": [],
+            "plan": "Update on jobs  (cost=0.29..8.31 rows=1 width=54) (actual time=0.054..0.055 rows=1 loops=1)\n  Buffers: shared hit=17\n  ->  Index Scan using pk_jobs on jobs  (cost=0.29..8.31 rows=1 width=54) (actual time=0.006..0.007 rows=1 loops=1)\n        Index Cond: (id = '8502'::bigint)\n        Filter: (status = ANY ('{queued}'::text[]))\n        Buffers: shared hit=4\nPlanning Time: 0.039 ms\nExecution Time: 0.064 ms"
+          },
+          {
+            "sql": "UPDATE chapter_audio SET status=%(status)s::VARCHAR, updated_at=now() WHERE chapter_audio.render_id = %(render_id_1)s::UUID AND chapter_audio.chapter_id = %(chapter_id_1)s::UUID AND chapter_audio.status IN (%(status_1_1)s::VARCHAR) RETURNING chapter_audio.chapter_id",
+            "execution_ms": 0.025,
+            "seq_scans": [],
+            "plan": "Update on chapter_audio  (cost=0.28..8.28 rows=1 width=46) (actual time=0.006..0.006 rows=0 loops=1)\n  Buffers: shared hit=2\n  ->  Index Scan using ix_chapter_audio_render_id_status on chapter_audio  (cost=0.28..8.28 rows=1 width=46) (actual time=0.006..0.006 rows=0 loops=1)\n        Index Cond: ((render_id = '7055fcec-2c8e-4b5e-a999-03bbb180d403'::uuid) AND (status = 'synthesizing'::text))\n        Filter: (chapter_id = '6c51ec8a-fe41-49e9-8d9b-f641cb0a2d83'::uuid)\n        Buffers: shared hit=2\nPlanning Time: 0.035 ms\nExecution Time: 0.025 ms"
+          },
+          {
+            "sql": "SELECT jobs.id, jobs.kind, jobs.payload, jobs.render_id, jobs.chapter_id, jobs.priority, jobs.status, jobs.attempts, jobs.last_error, jobs.run_after, jobs.locked_at, jobs.heartbeat_at, jobs.created_at FROM jobs WHERE jobs.id = %(id_1)s::BIGINT FOR UPDATE",
+            "execution_ms": 0.019,
+            "seq_scans": [],
+            "plan": "LockRows  (cost=0.29..8.31 rows=1 width=247) (actual time=0.009..0.010 rows=1 loops=1)\n  Buffers: shared hit=5\n  ->  Index Scan using pk_jobs on jobs  (cost=0.29..8.30 rows=1 width=247) (actual time=0.005..0.006 rows=1 loops=1)\n        Index Cond: (id = '8502'::bigint)\n        Buffers: shared hit=4\nPlanning:\n  Buffers: shared hit=20\nPlanning Time: 0.070 ms\nExecution Time: 0.019 ms"
+          }
+        ]
+      }
+    },
+    "sse": {
+      "clients": 50,
+      "burst": 1000,
+      "server_rss_idle_mib": 182.6,
+      "server_rss_50_clients_mib": 186.6,
+      "burst_send_s": 5.631,
+      "delivered": 50000,
+      "expected": 50000,
+      "latency_p50_ms": 142.5,
+      "latency_p95_ms": 631.5,
+      "latency_p99_ms": 731.4,
+      "latency_max_ms": 792.1,
+      "resync_events": 0,
+      "eta_events_per_client": 100,
+      "server_rss_after_burst_mib": 194.9,
+      "heartbeat_configured_s": 2.0,
+      "heartbeat_gap_p50_s": 1.99,
+      "heartbeat_gap_max_s": 2.0,
+      "slow_client_burst_send_s": 24.146,
+      "slow_client_burst": 5000,
+      "slow_client_others_delivered": 250000,
+      "slow_client_others_latency_p95_ms": 441.9,
+      "slow_client_server_rss_growth_mib": 3.2
+    }
+  }
+}

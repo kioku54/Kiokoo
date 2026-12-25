@@ -71,4 +71,5 @@ asyncio_default_test_loop_scope = "session"
 testpaths = ["tests"]
 markers = [
     "integration: needs Docker (testcontainers); skipped when Docker is unavailable",
+    "perf: performance/load tests (tests/perf), only collected with KIOKU_PERF=1 (make test-perf)",
 ]

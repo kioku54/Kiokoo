@@ -434,6 +434,10 @@ async def has_higher_priority_than(
             Job.id != job.id,
             Job.priority < func.coalesce(own_priority, job.priority),
         )
+        # Same order as the claim index: Postgres then walks ix_jobs_queued_priority_created_at
+        # from the lowest priority and stops at the bound. Without it the planner cannot
+        # estimate the subquery bound and scans the whole jobs table, history included.
+        .order_by(Job.priority, Job.created_at)
         .limit(1)
     )
     return found is not None

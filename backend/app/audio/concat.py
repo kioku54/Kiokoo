@@ -3,13 +3,19 @@
 Timings are derived from sample counts while the track is built, so they match the audio by
 construction (architecture Part I §9.3). Each segment is followed by ``pause_after_ms`` of
 silence, including the last one.
+
+:func:`write_pcm` streams the track to a float WAV one segment at a time (what the pipeline
+uses: memory stays at one decoded segment instead of the whole chapter twice, which for a
+2-hour chapter was ~1.1 GiB, docs/perf-report.md); :func:`assemble_pcm` returns it in memory.
+Both produce the same samples and timings.
 """
 
 from __future__ import annotations
 
 import io
-from collections.abc import Sequence
+from collections.abc import Iterator, Sequence
 from dataclasses import dataclass
+from pathlib import Path
 
 import numpy as np
 import soundfile as sf
@@ -99,12 +105,13 @@ def _apply_fades(x: np.ndarray, fade: int) -> None:
     x[len(x) - n :] *= ramp[::-1]
 
 
-def assemble_pcm(segments: Sequence[AssemblyItem], *, sample_rate: int) -> AssembledAudio:
+def _chunks(
+    segments: Sequence[AssemblyItem], sample_rate: int, timings: list[SegmentTiming]
+) -> Iterator[np.ndarray]:
+    """Yield the track as (speech, pause) chunks, appending each segment's timing."""
     if not segments:
         raise ValueError("a chapter needs at least one segment")
     fade = ms_to_samples(FADE_MS, sample_rate)
-    parts: list[np.ndarray] = []
-    timings: list[SegmentTiming] = []
     pos = 0
     for item in segments:
         if item.wav is None:
@@ -127,5 +134,40 @@ def assemble_pcm(segments: Sequence[AssemblyItem], *, sample_rate: int) -> Assem
         )
         pause = np.zeros(ms_to_samples(item.pause_after_ms, sample_rate), dtype=np.float32)
         pos += len(pause)
-        parts += [speech, pause]
+        yield speech
+        yield pause
+
+
+def assemble_pcm(segments: Sequence[AssemblyItem], *, sample_rate: int) -> AssembledAudio:
+    timings: list[SegmentTiming] = []
+    parts = list(_chunks(segments, sample_rate, timings))
     return AssembledAudio(pcm=np.concatenate(parts), sample_rate=sample_rate, timings=timings)
+
+
+@dataclass(frozen=True)
+class WrittenTrack:
+    path: Path
+    samples: int
+    sample_rate: int
+    timings: list[SegmentTiming]
+
+    @property
+    def duration_ms(self) -> int:
+        return samples_to_ms(self.samples, self.sample_rate)
+
+    @property
+    def failed_idx(self) -> list[int]:
+        return [t.idx for t in self.timings if t.failed]
+
+
+def write_pcm(segments: Sequence[AssemblyItem], path: Path, *, sample_rate: int) -> WrittenTrack:
+    """Stream the track to ``path`` (mono 32-bit float WAV), one segment at a time."""
+    timings: list[SegmentTiming] = []
+    samples = 0
+    with sf.SoundFile(
+        path, "w", samplerate=sample_rate, channels=1, subtype="FLOAT", format="WAV"
+    ) as out:
+        for chunk in _chunks(segments, sample_rate, timings):
+            out.write(chunk)
+            samples += len(chunk)
+    return WrittenTrack(path=path, samples=samples, sample_rate=sample_rate, timings=timings)
