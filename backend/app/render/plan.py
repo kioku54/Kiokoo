@@ -97,6 +97,11 @@ def timings_object_key(
     return _audio_stem(book_id, render_id, chapter_id, chapter_key) + ".timings.json"
 
 
+def voice_preview_key(voice_id: uuid.UUID, voice_key: str) -> str:
+    """Preview WAV of a voice (G10); the ``voice_key`` part changes with engine version/params."""
+    return f"voices/{voice_id}/preview-{voice_key[:8]}.wav"
+
+
 def compute_chapter_key(segments: Sequence[PlannedSegment]) -> str:
     return keys.chapter_key([(s.segment_key, s.pause_after_ms) for s in segments])
 
