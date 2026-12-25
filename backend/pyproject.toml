@@ -71,4 +71,5 @@ asyncio_default_test_loop_scope = "session"
 testpaths = ["tests"]
 markers = [
     "integration: needs Docker (testcontainers); skipped when Docker is unavailable",
+    "system: black-box tests on the Compose stack; only collected by `make test-system`",
 ]

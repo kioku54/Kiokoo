@@ -14,6 +14,10 @@ services:
   dispatcher:
     environment:
       TTS_ENDPOINT_KIND: inprocess # fake engine inside the dispatcher, no GPU
+      # The "GPU" now runs inside the Docker network, where media.localhost does not resolve
+      # (and Caddy's internal CA is not trusted): sign its presigned PUT/GET URLs for MinIO
+      # directly. Otherwise every segment upload fails and chapters end up as silence.
+      S3_PUBLIC_ENDPOINT: http://minio:9000
 
   backup:
     depends_on:

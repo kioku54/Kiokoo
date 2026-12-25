@@ -35,6 +35,8 @@ jobs:
           EOF
           docker compose --env-file "$RUNNER_TEMP/ci.env" -f docker-compose.yml config -q
           docker compose --env-file "$RUNNER_TEMP/ci.env" -f docker-compose.yml -f docker-compose.local-test.yml config -q
+          docker compose --env-file "$RUNNER_TEMP/ci.env" -f docker-compose.yml -f docker-compose.local-test.yml \
+            -f docker-compose.system-test.yml config -q
 
       - name: Build Caddy and validate the Caddyfile
         run: |
@@ -55,6 +57,7 @@ jobs:
         run: |
           pipx run yamllint==1.37.1 --strict -c .yamllint.yml \
             deploy/docker-compose.yml deploy/docker-compose.local-test.yml \
+            deploy/docker-compose.system-test.yml \
             deploy/provision/cloud-init.yaml deploy/prometheus deploy/grafana/provisioning \
             .github/workflows
 

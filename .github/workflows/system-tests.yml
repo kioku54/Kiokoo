@@ -1,0 +1,48 @@
+name: system-tests
+
+# Black-box system and resilience tests on the production Compose stack (make test-system).
+# Slow (builds every image, runs chaos scenarios): manual and nightly, not on every push.
+on:
+  workflow_dispatch:
+    inputs:
+      pytest_args:
+        description: "Extra pytest arguments, e.g. -k resilience"
+        required: false
+        default: ""
+  schedule:
+    - cron: "30 19 * * *" # 02:30 Asia/Ho_Chi_Minh
+
+concurrency:
+  group: system-tests-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  system:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: astral-sh/setup-uv@v6
+        with:
+          enable-cache: true
+          cache-dependency-glob: backend/uv.lock
+
+      - name: Install test dependencies
+        working-directory: backend
+        run: uv sync --frozen
+
+      - name: make test-system
+        env:
+          SYSTEST_PROJECT: kioku-systest-ci
+          PYTEST_ARGS: ${{ github.event.inputs.pytest_args }}
+        # PYTEST_ARGS is split into words on purpose (several pytest options).
+        run: make test-system PYTEST_ARGS="-v -rA $PYTEST_ARGS"
+
+      - name: Upload stack logs
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: system-test-logs
+          path: deploy/.system-test/*.txt
+          if-no-files-found: ignore

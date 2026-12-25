@@ -1,0 +1,75 @@
+# Black-box system and resilience tests (backend/tests/system) on the production stack.
+# Layered on docker-compose.yml + docker-compose.local-test.yml by scripts/system-test.sh:
+#
+#   deploy/scripts/system-test.sh run     # build, start, bootstrap, pytest -m system, tear down
+#
+# Differences from the local rehearsal:
+# - Caddy publishes on loopback, non-default ports (SYSTEST_HTTPS_PORT, SYSTEST_HTTP_PORT), so
+#   several stacks can run side by side. Tests connect to 127.0.0.1:<port> but keep the
+#   api.localhost / media.localhost Host header and SNI (presigned URLs are signed for them).
+# - Monitoring and backup services are not started (profile "disabled").
+# - Queue timings are shortened (heartbeat, reaper, backoff) so failures recover in seconds.
+# - A local TTS endpoint (tts-endpoint/, fake engine) runs next to the stack; the dispatcher
+#   uses it when SYSTEST_TTS_KIND=local (default: the in-process fake engine).
+
+x-systest-env: &systest-env
+  # Queue (architecture §7): heartbeat 30 s / stale after 120 s in production.
+  JOB_HEARTBEAT_INTERVAL_S: "1"
+  JOB_STALE_AFTER_S: "8"
+  REAPER_INTERVAL_S: "2"
+  JOB_BACKOFF_BASE_S: "2"
+  WORKER_IDLE_POLL_MAX_S: "1"
+  WORKER_SHUTDOWN_GRACE_S: "5"
+  # Dispatcher: small batches (several per chapter), short endpoint backoff.
+  TTS_BATCH_SIZE: "4"
+  TTS_BACKOFF_MIN_S: "1"
+  TTS_BACKOFF_MAX_S: "3"
+  TTS_PROGRESS_MIN_INTERVAL_S: "0.5"
+  # SSE / ETA.
+  SSE_HEARTBEAT_S: "5"
+  ETA_EVENT_MIN_INTERVAL_S: "1"
+  ETA_POLL_INTERVAL_S: "5"
+
+services:
+  caddy:
+    ports: !override
+      - "127.0.0.1:${SYSTEST_HTTP_PORT:-18080}:80"
+      - "127.0.0.1:${SYSTEST_HTTPS_PORT:-18443}:443"
+
+  migrate:
+    environment: *systest-env
+
+  api:
+    environment: *systest-env
+
+  worker:
+    environment: *systest-env
+
+  dispatcher:
+    environment:
+      <<: *systest-env
+      TTS_ENDPOINT_KIND: ${SYSTEST_TTS_KIND:-inprocess}
+      TTS_ENDPOINT_URL: http://tts-endpoint:8100
+
+  # Fake-engine TTS endpoint (tts-endpoint/server_local.py). Writes WAVs with the presigned
+  # URLs it receives, so it sits on the data network next to MinIO.
+  tts-endpoint:
+    image: kioku-tts-endpoint:${KIOKU_VERSION:-local}
+    build:
+      context: ..
+      dockerfile: tts-endpoint/Dockerfile
+    restart: "no"
+    networks:
+      - data
+
+  # Not needed by the tests; they also publish fixed host ports.
+  backup:
+    profiles: ["disabled"]
+  offsite-init:
+    profiles: ["disabled"]
+  prometheus:
+    profiles: ["disabled"]
+  grafana:
+    profiles: ["disabled"]
+  node-exporter:
+    profiles: ["disabled"]

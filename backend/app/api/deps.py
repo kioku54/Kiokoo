@@ -35,6 +35,9 @@ async def get_db_session(
         await session.commit()
 
 
-DbSession = Annotated[AsyncSession, Depends(get_db_session)]
+# scope="function": FastAPI's default ("request") runs the code after ``yield`` -- the commit --
+# only once the response has been sent, so a client could act on a 200 (e.g. pause, then GET)
+# before the write is visible, and a failed commit would still have answered 200.
+DbSession = Annotated[AsyncSession, Depends(get_db_session, scope="function")]
 SettingsDep = Annotated[Settings, Depends(get_settings)]
 StorageDep = Annotated[Storage, Depends(get_storage)]  # overridable: get_storage

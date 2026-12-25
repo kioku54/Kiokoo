@@ -13,12 +13,15 @@ Test hooks, read from the voice params:
 * ``fail_if_contains``: ``synthesize`` raises ``EngineError`` if any text contains it;
 * ``glitch_if_contains``: texts containing it come out ``GLITCH_FACTOR`` times too long,
   only for the seeds listed in ``glitch_seeds`` (every seed if absent) — exercises the
-  endpoint's anomalous-duration re-render.
+  endpoint's anomalous-duration re-render;
+* ``synth_delay_s``: every ``synthesize`` call sleeps this long first (simulated GPU time, so
+  system tests can stop the dispatcher or the endpoint in the middle of a chapter).
 """
 
 from __future__ import annotations
 
 import hashlib
+import time
 from typing import Any
 
 import numpy as np
@@ -67,6 +70,9 @@ class FakeEngine:
         needle = params.get("fail_if_contains")
         if needle and any(needle in t for t in texts):
             raise EngineError(f"fake failure: text contains {needle!r}")
+        delay = float(params.get("synth_delay_s") or 0)
+        if delay > 0:
+            time.sleep(delay)
         return [self._render(text, params) for text in texts]
 
     def _render(self, text: str, params: Any) -> Audio:
