@@ -191,5 +191,11 @@ async def test_queue_gauges(db_sessionmaker: SM) -> None:
 def test_default_tasks_have_distinct_locks() -> None:
     tasks = scheduler.default_tasks(Settings())
     locks = [t.lock_id for t in tasks if t.lock_id is not None]
-    assert len(locks) == len(set(locks)) == 3
-    assert {t.name for t in tasks} == {"reaper", "upload_cleanup", "orphan_sweep", "queue_metrics"}
+    assert len(locks) == len(set(locks)) == 4
+    assert {t.name for t in tasks} == {
+        "reaper",
+        "upload_cleanup",
+        "orphan_sweep",
+        "login_prune",
+        "queue_metrics",
+    }

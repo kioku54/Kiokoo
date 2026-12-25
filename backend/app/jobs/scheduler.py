@@ -20,6 +20,7 @@ from sqlalchemy import func, select
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
+from app.auth.ratelimit import prune_login_attempts
 from app.core.config import Settings
 from app.core.logging import get_logger
 from app.core.storage import Storage
@@ -62,6 +63,7 @@ _LOCK_BASE = 0x4B494F00
 REAPER_LOCK = _LOCK_BASE + 1
 UPLOAD_CLEANUP_LOCK = _LOCK_BASE + 2
 ORPHAN_SWEEP_LOCK = _LOCK_BASE + 3
+LOGIN_PRUNE_LOCK = _LOCK_BASE + 4
 
 
 def _setting_key(task: PeriodicTask) -> str:
@@ -153,6 +155,11 @@ async def _sweep_orphans(session: AsyncSession, deps: TaskDeps) -> None:
     )
 
 
+async def _prune_logins(session: AsyncSession, deps: TaskDeps) -> None:
+    removed = await prune_login_attempts(session)
+    log.info("scheduler.login_attempts_pruned", removed=removed)
+
+
 async def _queue_metrics(session: AsyncSession, deps: TaskDeps) -> None:
     await refresh_queue_gauges(session)
 
@@ -168,6 +175,12 @@ def default_tasks(settings: Settings) -> list[PeriodicTask]:
         ),
         PeriodicTask(
             "orphan_sweep", settings.orphan_sweep_interval_s, _sweep_orphans, ORPHAN_SWEEP_LOCK
+        ),
+        PeriodicTask(
+            "login_prune",
+            settings.login_attempts_prune_interval_s,
+            _prune_logins,
+            LOGIN_PRUNE_LOCK,
         ),
         PeriodicTask("queue_metrics", settings.queue_metrics_interval_s, _queue_metrics),
     ]

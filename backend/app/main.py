@@ -9,6 +9,7 @@ from prometheus_client import CONTENT_TYPE_LATEST, generate_latest
 from app.api.errors import install_error_handlers
 from app.api.middleware import RequestIdMiddleware
 from app.api.routers import auth, bookmarks, chapter_text, devices, lexicon, progress
+from app.api.routers import settings as settings_routes
 from app.core.config import get_settings
 from app.core.logging import configure_logging
 
@@ -40,6 +41,7 @@ def create_app() -> FastAPI:
         bookmarks.router,
         chapter_text.router,
         lexicon.router,
+        settings_routes.router,
     ):
         app.include_router(router, prefix=API_PREFIX)
 

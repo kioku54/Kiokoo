@@ -126,6 +126,13 @@ class Settings(BaseSettings):
         "Xin chào, đây là giọng đọc mẫu. Chúc bạn có những giờ phút nghe sách thật thú vị."
     )
 
+    # --- Push notifications (M1.11) ------------------------------------------------------
+    # Firebase service-account JSON. Unset: the Docker secret file FCM_SECRET_FILE is used if
+    # present, otherwise pushes are only logged (NoopSender).
+    fcm_credentials_path: Path | None = None
+    # G4 housekeeping: delete login_attempts older than a day, once per interval.
+    login_attempts_prune_interval_s: float = 24 * 3600.0
+
     @model_validator(mode="after")
     def _refuse_weak_secrets_in_prod(self) -> "Settings":
         """The server is exposed to the Internet: never run prod with dev or short secrets."""

@@ -1,4 +1,4 @@
-"""``assemble_chapter`` and the ``send_push`` placeholder against Postgres + MinIO."""
+"""``assemble_chapter`` (and the ``send_push`` job it enqueues) against Postgres + MinIO."""
 
 import asyncio
 import contextlib
@@ -228,7 +228,7 @@ async def test_assembles_first_chapter(
     async with sm() as s:
         assert (await get_assemble_speed(s)) == speed
 
-    # send_push placeholder just finishes.
+    # send_push accepts the payload (no devices registered: nothing to send).
     claimed = await queue.claim(sm, [JobKind.SEND_PUSH], "test")
     assert claimed is not None
     await send_push(
