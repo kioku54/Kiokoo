@@ -1,0 +1,108 @@
+# Alert rules (architecture Part II §8 "Minimal monitoring", implementation plan M1.12).
+# Check with: promtool check rules deploy/prometheus/alerts.yml
+groups:
+  - name: kioku-host
+    rules:
+      - alert: DiskUsageHigh
+        expr: |
+          (1 - node_filesystem_avail_bytes{fstype!~"tmpfs|overlay|squashfs|nsfs"}
+                / node_filesystem_size_bytes{fstype!~"tmpfs|overlay|squashfs|nsfs"}) > 0.80
+        for: 10m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Disk {{ $labels.mountpoint }} is {{ $value | humanizePercentage }} full"
+          description: >-
+            Above 80 %. MinIO/Postgres writes fail when full. cache/ expires after 30 days;
+            otherwise grow the block volume (README "Disk full").
+
+      - alert: DiskUsageCritical
+        expr: |
+          (1 - node_filesystem_avail_bytes{fstype!~"tmpfs|overlay|squashfs|nsfs"}
+                / node_filesystem_size_bytes{fstype!~"tmpfs|overlay|squashfs|nsfs"}) > 0.92
+        for: 5m
+        labels:
+          severity: critical
+        annotations:
+          summary: "Disk {{ $labels.mountpoint }} is {{ $value | humanizePercentage }} full"
+
+      - alert: TargetDown
+        expr: up == 0
+        for: 5m
+        labels:
+          severity: critical
+        annotations:
+          summary: "Scrape target {{ $labels.job }} ({{ $labels.instance }}) is down"
+
+  - name: kioku-jobs
+    rules:
+      - alert: OldestQueuedJobTooOld
+        expr: max(kioku_oldest_queued_age_seconds) > 1800
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Oldest queued job is {{ $value | humanizeDuration }} old"
+          description: "Workers or the dispatcher may be stuck, or the GPU endpoint is unavailable."
+
+      - alert: JobsFailed
+        expr: sum by (kind) (increase(kioku_jobs_failed_total[30m])) > 0
+        labels:
+          severity: warning
+        annotations:
+          summary: "{{ $value | humanize }} {{ $labels.kind }} job(s) failed in the last 30 min"
+
+      - alert: TtsSegmentFailures
+        expr: sum by (engine) (increase(kioku_tts_segment_failures_total[1h])) > 10
+        labels:
+          severity: warning
+        annotations:
+          summary: "{{ $value | humanize }} TTS segments failed for engine {{ $labels.engine }} in 1 h"
+
+      - alert: DispatcherWaitingForGpu
+        expr: max(kioku_dispatcher_waiting_for_gpu) == 1
+        for: 15m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Dispatcher has been waiting for the TTS endpoint for 15 min"
+          description: "The serverless platform cannot provision a GPU or requests time out."
+
+  - name: kioku-http
+    rules:
+      - alert: ApiErrorRateHigh
+        expr: |
+          (
+            sum(rate(caddy_http_request_duration_seconds_count{host=~"api\\..*", code=~"5.."}[5m]))
+            /
+            sum(rate(caddy_http_request_duration_seconds_count{host=~"api\\..*"}[5m]))
+          ) > 0.05
+          and sum(rate(caddy_http_request_duration_seconds_count{host=~"api\\..*"}[5m])) > 0.05
+        for: 10m
+        labels:
+          severity: warning
+        annotations:
+          summary: "API 5xx rate is {{ $value | humanizePercentage }}"
+
+  - name: kioku-backup
+    rules:
+      - alert: PostgresBackupTooOld
+        expr: |
+          (time() - max(kioku_backup_last_success_timestamp_seconds{kind="postgres"})) > 26 * 3600
+          or absent(kioku_backup_last_success_timestamp_seconds{kind="postgres"})
+        for: 30m
+        labels:
+          severity: critical
+        annotations:
+          summary: "No successful Postgres backup for more than 26 h"
+          description: "Check `docker compose logs backup` (README \"Backups\")."
+
+      - alert: MediaBackupTooOld
+        expr: |
+          (time() - max(kioku_backup_last_success_timestamp_seconds{kind="media"})) > 26 * 3600
+          or absent(kioku_backup_last_success_timestamp_seconds{kind="media"})
+        for: 30m
+        labels:
+          severity: warning
+        annotations:
+          summary: "No successful MinIO mirror for more than 26 h"

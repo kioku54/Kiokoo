@@ -1,0 +1,448 @@
+# Production stack (architecture Part I §10, Part II §6-§8). See deploy/README.md.
+#
+#   cd /opt/kioku/deploy && docker compose up -d --build
+#
+# Only Caddy publishes ports to the Internet (80, 443). Prometheus and Grafana bind to
+# 127.0.0.1 (SSH tunnel). Postgres, MinIO and the backend roles publish nothing.
+#
+# Networks:
+#   edge        Caddy only; the published ports live here
+#   app         internal: Caddy -> api, Caddy -> minio (media.), Prometheus -> api/caddy
+#   data        internal: Postgres, MinIO and their clients
+#   egress      outbound Internet for the roles that need it (FCM, TTS endpoint, off-site)
+#   monitoring  Prometheus, Grafana, node-exporter (not internal: allows the 127.0.0.1 ports)
+#
+# Configuration: deploy/.env (see .env.example) and deploy/secrets/ (see secrets/README.md).
+name: kioku
+
+x-logging: &logging
+  driver: json-file
+  options:
+    max-size: "10m"
+    max-file: "5"
+
+x-hardening: &hardening
+  restart: unless-stopped
+  logging: *logging
+  security_opt:
+    - no-new-privileges:true
+
+x-minio-image: &minio-image
+  # Upstream stopped publishing minio/minio and minio/mc images; this mirror bundles `mc`.
+  image: ghcr.io/coollabsio/minio:RELEASE.2025-10-15T17-29-55Z
+
+# Every backend role runs the same image. Secrets come from /run/secrets/<setting name>
+# (app.core.config); DATABASE_URL is a secret too because it embeds the password.
+x-backend: &backend
+  <<: *hardening
+  image: kioku-backend:${KIOKU_VERSION:-local}
+  build:
+    context: ../backend
+  environment: &backend-env
+    ENVIRONMENT: prod
+    S3_INTERNAL_ENDPOINT: http://minio:9000
+    # Presigned URLs are signed for the public host (Part II §7).
+    S3_PUBLIC_ENDPOINT: https://media.${KIOKU_DOMAIN:?set KIOKU_DOMAIN in deploy/.env}
+    S3_ACCESS_KEY: ${S3_ACCESS_KEY:-kioku-app}
+    S3_BUCKET: ${S3_BUCKET:-audiobook}
+    S3_REGION: ${S3_REGION:-us-east-1}
+    TTS_ENDPOINT_KIND: ${TTS_ENDPOINT_KIND:-runpod}
+    TTS_ENDPOINT_URL: ${TTS_ENDPOINT_URL:-}
+  # Optional extra, non-secret settings (e.g. TTS_ENGINE_VERSIONS, TTS_BATCH_SIZE).
+  env_file:
+    - path: ./backend.env
+      required: false
+  secrets: &backend-secrets
+    - database_url
+    - jwt_secret
+    - totp_encryption_key
+    - s3_secret_key
+  networks:
+    - data
+  depends_on: &backend-deps
+    migrate:
+      condition: service_completed_successfully
+    minio-init:
+      condition: service_completed_successfully
+
+services:
+  caddy:
+    <<: *hardening
+    image: kioku-caddy:${KIOKU_VERSION:-local}
+    build:
+      context: ./caddy
+    environment:
+      KIOKU_DOMAIN: ${KIOKU_DOMAIN:?set KIOKU_DOMAIN in deploy/.env}
+      ACME_EMAIL: ${ACME_EMAIL:?set ACME_EMAIL in deploy/.env}
+      CADDY_CERT_ISSUER: ${CADDY_CERT_ISSUER:-acme}
+    ports:
+      - "80:80"
+      - "443:443"
+      - "443:443/udp" # HTTP/3
+    volumes:
+      - ${DATA_DIR:-/data}/caddy/data:/data # certificates: keep them (ACME rate limits)
+      - ${DATA_DIR:-/data}/caddy/config:/config
+      - ${DATA_DIR:-/data}/caddy/logs:/var/log/caddy # read by fail2ban on the host
+    networks:
+      - edge
+      - app
+    depends_on:
+      api:
+        condition: service_healthy
+      minio:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:2019/config/"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+    deploy:
+      resources:
+        limits: {cpus: "1.0", memory: 256M}
+
+  # One-shot: apply migrations before anything that talks to the database starts.
+  migrate:
+    <<: *backend
+    command: ["alembic", "upgrade", "head"]
+    restart: "no"
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+  api:
+    <<: *backend
+    command:
+      - uvicorn
+      - app.main:app
+      - --host=0.0.0.0
+      - --port=8000
+      - --workers=2
+      - --proxy-headers
+      # Only Caddy (on the fixed `app` subnet) may set X-Forwarded-For / -Proto.
+      - --forwarded-allow-ips=${APP_SUBNET:-172.30.1.0/24}
+      - --no-server-header
+      # Open SSE streams would otherwise hold a shutdown until SIGKILL.
+      - --timeout-graceful-shutdown=10
+    networks:
+      - app
+      - data
+    stop_grace_period: 20s
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/healthz', timeout=3)"]
+      interval: 15s
+      timeout: 5s
+      retries: 3
+      start_period: 30s
+    deploy:
+      resources:
+        limits: {cpus: "1.5", memory: 1G}
+
+  # Parse, assemble (ffmpeg), push, delete_objects + periodic tasks (reaper, cleanup).
+  worker:
+    <<: *backend
+    command: ["python", "-m", "app.jobs.worker", "--role", "worker", "--concurrency", "2"]
+    secrets:
+      - database_url
+      - jwt_secret
+      - totp_encryption_key
+      - s3_secret_key
+      - fcm_service_account # send_push (M1.11): /run/secrets/fcm_service_account
+    networks:
+      - data
+      - egress # FCM
+    stop_grace_period: 40s # > WORKER_SHUTDOWN_GRACE_S
+    healthcheck: &metrics-healthcheck
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:9100/metrics', timeout=3)"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 30s
+    deploy:
+      resources:
+        limits: {cpus: "2.0", memory: 2G}
+
+  # synth_chapter / voice_preview: drives the serverless TTS endpoint.
+  dispatcher:
+    <<: *backend
+    command: ["python", "-m", "app.jobs.worker", "--role", "dispatcher"]
+    secrets:
+      - database_url
+      - jwt_secret
+      - totp_encryption_key
+      - s3_secret_key
+      - tts_endpoint_api_key
+    networks:
+      - data
+      - egress # TTS endpoint
+    stop_grace_period: 40s
+    healthcheck: *metrics-healthcheck
+    deploy:
+      resources:
+        limits: {cpus: "1.0", memory: 1G}
+
+  postgres:
+    <<: *hardening
+    image: postgres:17.12-bookworm
+    command:
+      - postgres
+      # Modest settings for a small VM shared with MinIO and the workers.
+      - -c
+      - shared_buffers=256MB
+      - -c
+      - effective_cache_size=1GB
+      - -c
+      - work_mem=8MB
+      - -c
+      - maintenance_work_mem=128MB
+      - -c
+      - max_connections=100
+      - -c
+      - log_min_duration_statement=1000
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-audiobook}
+      POSTGRES_DB: ${POSTGRES_DB:-audiobook}
+      POSTGRES_PASSWORD_FILE: /run/secrets/postgres_password
+    secrets:
+      - postgres_password
+    volumes:
+      - ${DATA_DIR:-/data}/postgres:/var/lib/postgresql/data
+    shm_size: 256m
+    networks:
+      - data
+    stop_grace_period: 60s
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U \"$${POSTGRES_USER}\" -d \"$${POSTGRES_DB}\""]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+      start_period: 30s
+    deploy:
+      resources:
+        limits: {cpus: "1.0", memory: 1G}
+
+  minio:
+    <<: [*hardening, *minio-image]
+    command: ["minio", "server", "/data", "--address", ":9000"]
+    environment:
+      MINIO_ROOT_USER: ${MINIO_ROOT_USER:-kioku-root}
+      MINIO_ROOT_PASSWORD_FILE: /run/secrets/minio_root_password
+      # Public URL of the S3 API behind Caddy (presigned URLs are validated against it).
+      MINIO_SERVER_URL: https://media.${KIOKU_DOMAIN:?set KIOKU_DOMAIN in deploy/.env}
+      MINIO_BROWSER: "off" # no console at all
+      MINIO_PROMETHEUS_AUTH_TYPE: jwt # bearer token generated by minio-init
+      # Healthcheck alias; `mc ready` only calls the unauthenticated health endpoint.
+      MC_HOST_local: http://localhost:9000
+    secrets:
+      - minio_root_password
+    volumes:
+      - ${DATA_DIR:-/data}/minio:/data
+    networks:
+      - app # Caddy -> media.
+      - data
+    healthcheck:
+      test: ["CMD", "mc", "ready", "local"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+      start_period: 10s
+    deploy:
+      resources:
+        limits: {cpus: "1.0", memory: 1G}
+
+  # One-shot, idempotent: bucket + cache/ lifecycle, app and backup users, Prometheus token.
+  minio-init:
+    <<: *minio-image
+    logging: *logging
+    entrypoint: ["/bin/sh", "/init.sh"]
+    environment:
+      MINIO_ROOT_USER: ${MINIO_ROOT_USER:-kioku-root}
+      S3_BUCKET: ${S3_BUCKET:-audiobook}
+      S3_ACCESS_KEY: ${S3_ACCESS_KEY:-kioku-app}
+      MINIO_BACKUP_USER: ${MINIO_BACKUP_USER:-kioku-backup}
+    secrets:
+      - minio_root_password
+      - s3_secret_key
+      - minio_backup_secret_key
+    volumes:
+      - ./minio/init.sh:/init.sh:ro
+      - prometheus-auth:/prometheus-auth
+    networks:
+      - data
+    depends_on:
+      minio:
+        condition: service_healthy
+    restart: "no"
+
+  backup:
+    <<: *hardening
+    image: kioku-backup:${KIOKU_VERSION:-local}
+    build:
+      context: ./backup
+    environment:
+      TZ: ${BACKUP_TZ:-UTC}
+      BACKUP_SCHEDULE: ${BACKUP_SCHEDULE:-30 2 * * *}
+      PGHOST: postgres
+      PGUSER: ${POSTGRES_USER:-audiobook}
+      PGDATABASE: ${POSTGRES_DB:-audiobook}
+      AGE_RECIPIENTS: ${AGE_RECIPIENTS:?set AGE_RECIPIENTS (age public key) in deploy/.env}
+      S3_BUCKET: ${S3_BUCKET:-audiobook}
+      MINIO_BACKUP_USER: ${MINIO_BACKUP_USER:-kioku-backup}
+      OFFSITE_S3_PROVIDER: ${OFFSITE_S3_PROVIDER:-Other}
+      OFFSITE_S3_ENDPOINT: ${OFFSITE_S3_ENDPOINT:?set OFFSITE_S3_ENDPOINT in deploy/.env}
+      OFFSITE_S3_REGION: ${OFFSITE_S3_REGION:-us-east-1}
+      OFFSITE_S3_BUCKET: ${OFFSITE_S3_BUCKET:?set OFFSITE_S3_BUCKET in deploy/.env}
+      OFFSITE_S3_ACCESS_KEY: ${OFFSITE_S3_ACCESS_KEY:?set OFFSITE_S3_ACCESS_KEY in deploy/.env}
+      OFFSITE_PREFIX: ${OFFSITE_PREFIX:-kioku}
+      MEDIA_ENCRYPT: ${BACKUP_MEDIA_ENCRYPT:-true}
+      KEEP_DAILY: ${BACKUP_KEEP_DAILY:-7}
+      KEEP_WEEKLY: ${BACKUP_KEEP_WEEKLY:-4}
+    secrets:
+      - postgres_password
+      - minio_backup_secret_key
+      - offsite_s3_secret_key
+      - backup_media_password
+    volumes:
+      - textfile:/textfile # kioku_backup_*.prom for node-exporter
+    tmpfs:
+      - /work:size=2g,mode=0700 # plaintext dump lives here for seconds
+    networks:
+      - data
+      - egress # off-site bucket
+    depends_on:
+      postgres:
+        condition: service_healthy
+      minio-init:
+        condition: service_completed_successfully
+    deploy:
+      resources:
+        limits: {cpus: "1.0", memory: 512M}
+
+  prometheus:
+    <<: *hardening
+    image: prom/prometheus:v3.17.0
+    command:
+      - --config.file=/etc/prometheus/prometheus.yml
+      - --storage.tsdb.path=/prometheus
+      - --storage.tsdb.retention.time=30d
+      - --storage.tsdb.retention.size=5GB
+      - --web.enable-lifecycle
+    volumes:
+      - ./prometheus:/etc/prometheus:ro
+      - prometheus-data:/prometheus
+      - prometheus-auth:/etc/prometheus-auth:ro
+    ports:
+      - "127.0.0.1:9090:9090" # SSH tunnel only
+    networks:
+      - app
+      - data
+      - monitoring
+    depends_on:
+      minio-init:
+        condition: service_completed_successfully
+    deploy:
+      resources:
+        limits: {cpus: "0.5", memory: 768M}
+
+  grafana:
+    <<: *hardening
+    image: grafana/grafana:13.4.1
+    environment:
+      GF_SECURITY_ADMIN_USER: admin
+      GF_SECURITY_ADMIN_PASSWORD__FILE: /run/secrets/grafana_admin_password
+      GF_USERS_ALLOW_SIGN_UP: "false"
+      GF_AUTH_ANONYMOUS_ENABLED: "false"
+      GF_ANALYTICS_REPORTING_ENABLED: "false"
+      GF_ANALYTICS_CHECK_FOR_UPDATES: "false"
+      GF_ANALYTICS_CHECK_FOR_PLUGIN_UPDATES: "false"
+      GF_SERVER_ROOT_URL: http://localhost:3000
+    secrets:
+      - grafana_admin_password
+    volumes:
+      - ./grafana/provisioning:/etc/grafana/provisioning:ro
+      - ./grafana/dashboards:/var/lib/grafana/dashboards:ro
+      - grafana-data:/var/lib/grafana
+    ports:
+      - "127.0.0.1:3000:3000" # SSH tunnel only
+    networks:
+      - monitoring
+    deploy:
+      resources:
+        limits: {cpus: "0.5", memory: 256M}
+
+  # Optional alert delivery: see deploy/alertmanager/alertmanager.yml.example and
+  # deploy/README.md "Alerts". Uncomment, then uncomment `alerting:` in prometheus.yml.
+  # alertmanager:
+  #   <<: *hardening
+  #   image: prom/alertmanager:v0.35.1
+  #   command: ["--config.file=/etc/alertmanager/alertmanager.yml"]
+  #   volumes:
+  #     - ./alertmanager/alertmanager.yml:/etc/alertmanager/alertmanager.yml:ro
+  #     - ./secrets/smtp_password:/etc/alertmanager/smtp_password:ro
+  #   networks:
+  #     - monitoring
+  #     - egress # SMTP / Telegram API
+
+  node-exporter:
+    <<: *hardening
+    image: prom/node-exporter:v1.13.1
+    command:
+      - --path.rootfs=/host
+      - --collector.textfile.directory=/textfile
+      - --collector.filesystem.mount-points-exclude=^/(dev|proc|run|sys|var/lib/docker/.+|var/lib/containerd/.+)($$|/)
+    pid: host
+    volumes:
+      - /:/host:ro,rslave
+      - textfile:/textfile:ro
+    networks:
+      - monitoring
+    deploy:
+      resources:
+        limits: {cpus: "0.25", memory: 64M}
+
+networks:
+  edge: {}
+  app:
+    internal: true
+    ipam:
+      config:
+        - subnet: ${APP_SUBNET:-172.30.1.0/24}
+  data:
+    internal: true
+  egress: {}
+  monitoring: {}
+
+volumes:
+  prometheus-data:
+  grafana-data:
+  prometheus-auth: # MinIO metrics bearer token (written by minio-init)
+  textfile: # node-exporter textfile collector (backup freshness)
+
+# Files under deploy/secrets/ (SECRETS_DIR overrides it, e.g. for the local rehearsal),
+# created by scripts/gen-secrets.sh (see secrets/README.md).
+secrets:
+  postgres_password:
+    file: ${SECRETS_DIR:-./secrets}/postgres_password
+  database_url:
+    file: ${SECRETS_DIR:-./secrets}/database_url
+  minio_root_password:
+    file: ${SECRETS_DIR:-./secrets}/minio_root_password
+  s3_secret_key:
+    file: ${SECRETS_DIR:-./secrets}/s3_secret_key
+  minio_backup_secret_key:
+    file: ${SECRETS_DIR:-./secrets}/minio_backup_secret_key
+  jwt_secret:
+    file: ${SECRETS_DIR:-./secrets}/jwt_secret
+  totp_encryption_key:
+    file: ${SECRETS_DIR:-./secrets}/totp_encryption_key
+  grafana_admin_password:
+    file: ${SECRETS_DIR:-./secrets}/grafana_admin_password
+  backup_media_password:
+    file: ${SECRETS_DIR:-./secrets}/backup_media_password
+  # Supplied by you (not generated): Firebase service account JSON, TTS endpoint API key,
+  # secret key of the off-site bucket.
+  fcm_service_account:
+    file: ${SECRETS_DIR:-./secrets}/fcm_service_account
+  tts_endpoint_api_key:
+    file: ${SECRETS_DIR:-./secrets}/tts_endpoint_api_key
+  offsite_s3_secret_key:
+    file: ${SECRETS_DIR:-./secrets}/offsite_s3_secret_key
