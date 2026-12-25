@@ -1,4 +1,4 @@
-"""Shared API dependencies: the per-request database session."""
+"""Shared API dependencies: the per-request database session, settings and object storage."""
 
 from collections.abc import AsyncIterator
 from typing import Annotated
@@ -6,7 +6,9 @@ from typing import Annotated
 from fastapi import Depends
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
+from app.core.config import Settings, get_settings
 from app.core.db import get_sessionmaker
+from app.core.storage import Storage, get_storage
 
 
 def get_session_factory() -> async_sessionmaker[AsyncSession]:
@@ -34,3 +36,5 @@ async def get_db_session(
 
 
 DbSession = Annotated[AsyncSession, Depends(get_db_session)]
+SettingsDep = Annotated[Settings, Depends(get_settings)]
+StorageDep = Annotated[Storage, Depends(get_storage)]  # overridable: get_storage

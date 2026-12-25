@@ -26,6 +26,7 @@ dependencies = [
     "pillow>=11.0",
     "underthesea>=6.8",
     "cryptography>=44",
+    "python-multipart>=0.0.37",
 ]
 
 [dependency-groups]

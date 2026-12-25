@@ -121,7 +121,7 @@ class Settings(BaseSettings):
     tts_backoff_max_s: float = 60.0
     tts_unavailable_max_wait_s: float = 600.0
     # Engine version pinned for new renders and voice previews (the VM never loads engines).
-    tts_engine_versions: dict[str, str] = {"fake": "1"}
+    tts_engine_versions: dict[str, str] = Field(default_factory=lambda: {"fake": "1"})
     voice_preview_text: str = (
         "Xin chào, đây là giọng đọc mẫu. Chúc bạn có những giờ phút nghe sách thật thú vị."
     )
@@ -132,6 +132,11 @@ class Settings(BaseSettings):
     fcm_credentials_path: Path | None = None
     # G4 housekeeping: delete login_attempts older than a day, once per interval.
     login_attempts_prune_interval_s: float = 24 * 3600.0
+
+    # --- Books API (M1.9b) ---
+    max_upload_bytes: int = 200 * 1024 * 1024  # same limit as Caddy on media.<domain>
+    max_cover_bytes: int = 10 * 1024 * 1024
+    presign_ttl_s: int = 3600  # presigned PUT (upload) and GET (audio, covers) URLs
 
     @model_validator(mode="after")
     def _refuse_weak_secrets_in_prod(self) -> "Settings":

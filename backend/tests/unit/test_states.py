@@ -21,6 +21,7 @@ EXPECTED: dict[str, set[tuple[StrEnum, StrEnum]]] = {
         (B.UPLOADED, B.REVIEW),
         (B.UPLOADED, B.FAILED),
         (B.REVIEW, B.READY),
+        (B.FAILED, B.UPLOADED),  # M1.9b: retry a failed book whose source still exists
     },
     CHAPTER_AUDIO.name: {
         (C.PENDING, C.SYNTHESIZING),
@@ -81,3 +82,4 @@ def test_allowed_from() -> None:
     )
     assert JOB.allowed_from(J.QUEUED) == (J.RUNNING, J.FAILED)
     assert BOOK.allowed_from(B.UPLOADING) == ()
+    assert BOOK.allowed_from(B.UPLOADED) == (B.UPLOADING, B.FAILED)

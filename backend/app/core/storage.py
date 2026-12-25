@@ -86,14 +86,32 @@ class Storage:
                 return None
             raise
 
-    def head(self, key: str) -> dict[str, Any] | None:
-        """Return the HEAD response metadata, or None if the object does not exist."""
+    def head(self, key: str, *, checksum: bool = False) -> dict[str, Any] | None:
+        """Return the HEAD response metadata, or None if the object does not exist.
+
+        With ``checksum`` the response includes the stored ``ChecksumSHA256`` (base64), if the
+        object was uploaded with one.
+        """
+        extra: dict[str, str] = {"ChecksumMode": "ENABLED"} if checksum else {}
         try:
-            return self.internal.head_object(Bucket=self.bucket, Key=key)
+            return self.internal.head_object(Bucket=self.bucket, Key=key, **extra)
         except ClientError as exc:
             if exc.response.get("Error", {}).get("Code") in _NOT_FOUND_CODES:
                 return None
             raise
+
+    def get_range(self, key: str, start: int, end: int) -> bytes:
+        """Bytes ``start..end`` (inclusive) of an object (fewer if it is shorter)."""
+        resp = self.internal.get_object(Bucket=self.bucket, Key=key, Range=f"bytes={start}-{end}")
+        return resp["Body"].read()
+
+    def delete_keys(self, keys: list[str]) -> None:
+        """Delete single objects; missing keys are ignored."""
+        for i in range(0, len(keys), _DELETE_BATCH):
+            batch = [{"Key": key} for key in keys[i : i + _DELETE_BATCH]]
+            self.internal.delete_objects(
+                Bucket=self.bucket, Delete={"Objects": batch, "Quiet": True}
+            )
 
     def exists(self, key: str) -> bool:
         return self.head(key) is not None

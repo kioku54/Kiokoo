@@ -5,6 +5,9 @@ The edge tables follow ``docs/diagrams/05-state-machines.d2``. Deviations from t
 
 * books: ``uploading -> removed`` (upload abandoned for 24 h) is a DELETE of the row, not a
   status, so it is not an edge here.
+* books: ``failed -> uploaded`` added (M1.9b). ``POST /processing/{id}/retry`` on a failed book
+  whose source object still exists re-runs ``parse_book`` (a failed upload deletes the object,
+  so it can only be retried by uploading again).
 * chapter_audio: ``synthesizing -> pending`` added. The dispatcher returns a chapter to
   ``pending`` when it yields to higher-priority work, when the render is paused or cancelled,
   and when the reaper recovers a job whose heartbeat was lost.
@@ -74,6 +77,7 @@ BOOK = _machine(
         (_B.UPLOADED, _B.REVIEW),  # parse_book done
         (_B.UPLOADED, _B.FAILED),  # parse failed 3 times
         (_B.REVIEW, _B.READY),  # POST /confirm
+        (_B.FAILED, _B.UPLOADED),  # deviation: Processing "retry" re-parses the stored source
     ],
 )
 

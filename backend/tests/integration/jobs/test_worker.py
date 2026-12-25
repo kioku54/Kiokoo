@@ -255,6 +255,16 @@ async def test_delete_objects_handler(db_sessionmaker: SM, minio_storage: Storag
         await wait_until(lambda: _status_is(sm, bad, JobStatus.FAILED))
         again = await add_job(sm, JobKind.DELETE_OBJECTS, payload={"prefixes": ["books/b1/"]})
         await wait_until(lambda: _status_is(sm, again, JobStatus.DONE))  # idempotent
+        minio_storage.put_bytes("books/b2/cover-1.jpg", b"x")
+        minio_storage.put_bytes("books/b2/cover-2.jpg", b"x")
+        single = await add_job(
+            sm, JobKind.DELETE_OBJECTS, payload={"keys": ["books/b2/cover-1.jpg", "books/b2/gone"]}
+        )
+        await wait_until(lambda: _status_is(sm, single, JobStatus.DONE))
+        bad_key = await add_job(sm, JobKind.DELETE_OBJECTS, payload={"keys": ["books/b2/"]})
+        await wait_until(lambda: _status_is(sm, bad_key, JobStatus.FAILED))
 
     assert [minio_storage.exists(k) for k in keys] == [False, False, True, False]
+    assert not minio_storage.exists("books/b2/cover-1.jpg")
+    assert minio_storage.exists("books/b2/cover-2.jpg")
     assert (await get_job(sm, bad)).attempts == 1  # invalid payload: no retries
