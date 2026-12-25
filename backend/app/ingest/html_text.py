@@ -346,21 +346,39 @@ def _is_number_marker(tag: Tag, name: str) -> bool:
     """Verse line number or printed page number (not part of the text to read)."""
     if name not in _MARKER_TAGS:
         return False
-    text = normalize_text(tag.get_text())
-    if not _MARKER_TEXT_RE.match(text):
-        return False
-    if _epub_types(tag) & _PAGEBREAK_TYPES:
-        return True
+    # Attributes first (cheap), then the text of a few nodes at most: calling get_text() on
+    # every inline element is quadratic on deeply nested markup (hostile EPUBs).
     classes = tag.get("class")
     tokens = classes if isinstance(classes, list) else str(classes or "").split()
-    if {token.lower() for token in tokens} & _MARKER_CLASSES:
-        return True
     style = tag.get("style")
-    if isinstance(style, str) and _OUT_OF_FLOW_STYLE_RE.search(style):
-        return True
     tag_id = tag.get("id")
-    match = _LINE_ID_RE.match(tag_id) if isinstance(tag_id, str) else None
-    return match is not None and int(match.group(1)) == int(text)
+    id_match = _LINE_ID_RE.match(tag_id) if isinstance(tag_id, str) else None
+    marked = (
+        bool(_epub_types(tag) & _PAGEBREAK_TYPES)
+        or bool({token.lower() for token in tokens} & _MARKER_CLASSES)
+        or (isinstance(style, str) and _OUT_OF_FLOW_STYLE_RE.search(style) is not None)
+        or id_match is not None
+    )
+    if not marked:
+        return False
+    text = _short_text(tag)
+    if text is None or not _MARKER_TEXT_RE.match(text):
+        return False
+    return id_match is None or int(id_match.group(1)) == int(text)
+
+
+_MARKER_MAX_NODES = 8
+
+
+def _short_text(tag: Tag) -> str | None:
+    """Normalized text of ``tag`` if it spans at most a few nodes, else ``None``."""
+    parts: list[str] = []
+    for count, node in enumerate(tag.descendants):
+        if count >= _MARKER_MAX_NODES:
+            return None
+        if type(node) is NavigableString:  # text only, not comments/CDATA
+            parts.append(str(node))
+    return normalize_text("".join(parts))
 
 
 def _is_note_ref(tag: Tag) -> bool:
