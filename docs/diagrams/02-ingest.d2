@@ -1,0 +1,51 @@
+title: "2. Ingest flow: upload, metadata, confirm" {
+  shape: text
+  near: top-center
+  style: {font-size: 28; bold: true}
+}
+
+flow: "" {
+  shape: sequence_diagram
+
+  app: App
+  api: API
+  pg: Postgres
+  minio: MinIO
+  wcpu: worker-cpu
+
+  upload: "Stage 1 · Upload (presigned PUT)" {
+    app -> app: compute sha256 on device
+    app -> api: POST /books/init (sha256, filename, size)
+    api -> pg: duplicate source_sha?
+    pg -> api: not found
+    api -> pg: INSERT books (status = uploading)
+    api -> app: book_id + presigned PUT URL (1 hour)
+    app -> minio: "PUT books/{id}/source.epub\n(background, shows %)"
+    minio -> app: 200
+    app -> api: "POST /books/{id}/uploaded"
+    api -> minio: HEAD: check size, sha256
+    api -> pg: UPDATE books (status = uploaded)\nINSERT jobs (parse_book)
+    api -> app: 200
+  }
+
+  parse: "Stages 2 + 4 · Metadata and chapter reading (background)" {
+    wcpu -> pg: claim parse_book (SKIP LOCKED)
+    wcpu -> minio: read source.epub
+    wcpu -> wcpu: extract metadata (dc:title, dc:creator, cover…)
+    wcpu -> wcpu: read nav / toc.ncx\neach leaf entry = 1 chapter
+    wcpu -> wcpu: normalize text, split segments
+    wcpu -> minio: store cover.jpg
+    wcpu -> pg: INSERT chapters, segments\nUPDATE books (status = review)\npg_notify
+  }
+
+  review: "Stage 3 · Awaiting confirmation" {
+    api -> app: SSE: book_ready_for_review
+    app -> api: "GET /books/{id}"
+    api -> app: metadata + chapter list
+    app -> api: "PATCH /books/{id} (edit metadata)"
+    app -> api: "PUT /books/{id}/cover (optional)"
+    app -> api: "POST /books/{id}/confirm (voice_id)"
+    api -> pg: UPDATE books (status = ready)\nINSERT renders\nINSERT jobs synth_chapter × N
+    api -> app: 200 render_id
+  }
+}

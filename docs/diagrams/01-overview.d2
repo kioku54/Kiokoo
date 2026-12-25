@@ -1,0 +1,43 @@
+title: "1. System overview" {
+  shape: text
+  near: top-center
+  style: {font-size: 28; bold: true}
+}
+
+direction: right
+
+mobile: Flutter app\n(Android, iOS)\nlocal SQLite {
+  shape: rectangle
+  style.multiple: true
+}
+
+vm: Cloud VM · Docker Compose · only 443, 80 open {
+  direction: down
+  caddy: Caddy · TLS · 443 {shape: hexagon}
+  api: FastAPI API\nREST + SSE
+  wcpu: worker-cpu\nparse · TTS dispatcher\nassemble · send_push
+  data: Storage {
+    direction: right
+    pg: Postgres\ndata + jobs {shape: cylinder}
+    minio: MinIO\nbooks · audio · cache {shape: cylinder}
+  }
+  mon: Prometheus\n+ Grafana
+
+  caddy -> api: api.<domain>
+  caddy -> data.minio: "media.<domain>"
+  api -> data
+  wcpu -> data
+  mon -> api: /metrics {style.stroke-dash: 3}
+}
+
+gpu: Serverless GPU (RunPod / Modal) {
+  wtts: worker-tts endpoint\nmodel baked into image\nscales to zero when idle
+}
+
+push: FCM → APNs {shape: cloud}
+
+mobile -> vm.caddy: HTTPS + JWT
+vm.wcpu -> gpu.wtts: send segment batch (HTTPS + API key) {style.stroke: "#2563eb"}
+gpu.wtts -> vm.caddy: PUT WAV via presigned URL\n(media.<domain>) {style.stroke: "#2563eb"; style.stroke-dash: 3}
+vm.wcpu -> push: send_push
+push -> mobile: push

@@ -1,0 +1,35 @@
+title: "6. Serverless GPU: the platform scales up and down per request" {
+  shape: text
+  near: top-center
+  style: {font-size: 28; bold: true}
+}
+
+direction: right
+
+disp: Dispatcher sends a batch\n(worker-cpu) {shape: oval}
+q1: Warm worker\navailable? {shape: diamond}
+cold: Cold start:\nplatform provisions GPU,\nloads model from image
+run: Worker runs batch,\nPUTs WAVs to MinIO {style.fill: "#dcfce7"}
+q2: New batch within\nthe keep-warm window? {shape: diamond}
+zero: Scale to zero,\nbilling stops {style.fill: "#e2e8f0"}
+err: "Error or waiting > 10 min:\ndispatcher retries with backoff,\napp shows 'waiting for a render machine'" {style.fill: "#fef3c7"}
+
+disp -> q1
+q1 -> run: yes
+q1 -> cold: no
+cold -> run
+cold -> err: error {style.stroke-dash: 3}
+run -> q2
+q2 -> run: yes
+q2 -> zero: no
+
+limits: "Cost limits\n· max workers: 1–2\n· per-request timeout\n· budget alerts" {
+  shape: page
+  style.fill: "#f1f5f9"
+}
+eta: "ETA adds measured\ncold-start time\nwhen the endpoint is at zero" {
+  shape: page
+  style.fill: "#f1f5f9"
+}
+cold -> eta {style.stroke-dash: 3}
+q1 -> limits {style.stroke-dash: 3}

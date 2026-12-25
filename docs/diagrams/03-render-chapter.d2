@@ -1,0 +1,48 @@
+title: "3. Rendering one chapter and reporting it immediately" {
+  shape: text
+  near: top-center
+  style: {font-size: 28; bold: true}
+}
+
+flow: "" {
+  shape: sequence_diagram
+
+  wcpu: worker-cpu (dispatcher)
+  pg: Postgres
+  wtts: worker-tts (serverless GPU)
+  minio: MinIO
+  api: API
+  fcm: FCM / APNs
+  app: App
+
+  synth: "Stage 5 · Synth (dispatcher → serverless GPU)" {
+    wcpu -> pg: claim synth_chapter\n(smallest priority value, skip paused renders)
+    wcpu -> minio: segment_key already cached?
+    minio -> wcpu: list of missing ones
+    loop: "loop per batch" {
+      wcpu -> wtts: "POST batch: text + presigned PUT URLs\n(platform provisions a GPU if at zero)"
+      wtts -> wtts: synthesize(batch)
+      wtts -> minio: "PUT cache/segments/{segment_key}.wav"
+      wtts -> wcpu: chars, gpu_seconds
+      wcpu -> pg: done_chars, engine_stats\npg_notify(progress)
+      wcpu -> pg: higher-priority job waiting?
+    }
+    wcpu -> pg: job done\nINSERT jobs (assemble_chapter)
+  }
+
+  assemble: "Stage 6 · Assemble" {
+    wcpu -> pg: claim assemble_chapter
+    wcpu -> minio: download the chapter's WAVs
+    wcpu -> wcpu: concat + silences\nloudnorm, encode m4a, timings
+    wcpu -> minio: "PUT {chapter_id}-{chapter_key}.m4a\nPUT .timings.json"
+    wcpu -> pg: TX: chapter_audio = done\njob done, INSERT send_push\npg_notify(chapter_ready)
+  }
+
+  notify: "Per-chapter notification" {
+    pg -> api: NOTIFY chapter_ready
+    api -> app: SSE chapter_ready (if screen open)
+    wcpu -> pg: claim send_push
+    wcpu -> fcm: data push (+ visible notification\nfor chapter 1 or last chapter)
+    fcm -> app: push (when app is in background)
+  }
+}
