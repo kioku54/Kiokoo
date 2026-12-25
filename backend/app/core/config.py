@@ -9,7 +9,7 @@ from ipaddress import IPv4Network, IPv6Network, ip_network
 from pathlib import Path
 from typing import Literal
 
-from pydantic import Field, SecretStr, model_validator
+from pydantic import Field, SecretStr, field_validator, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 SECRETS_DIR = "/run/secrets"
@@ -153,6 +153,15 @@ class Settings(BaseSettings):
     # Also recompute on a timer while clients are connected: catches queue changes that send
     # no event (prioritize, pause/resume, cancel from the Processing actions).
     eta_poll_interval_s: float = 15.0
+
+    @field_validator("tts_endpoint_api_key", mode="before")
+    @classmethod
+    def _empty_optional_secret_is_none(cls, value: object) -> object:
+        """An empty placeholder secret file means "not configured", not an empty key."""
+        raw = value.get_secret_value() if isinstance(value, SecretStr) else value
+        if isinstance(raw, str) and not raw.strip():
+            return None
+        return value
 
     @model_validator(mode="after")
     def _refuse_weak_secrets_in_prod(self) -> "Settings":

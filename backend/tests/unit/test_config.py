@@ -92,3 +92,31 @@ def test_prod_refuses_dev_and_short_secrets():
         with pytest.raises(ValidationError, match=name):
             Settings(environment="prod", **short)  # pyright: ignore[reportArgumentType]
     Settings(environment="dev")  # defaults are fine outside prod
+
+
+def test_empty_optional_secret_is_none() -> None:
+    from app.core.config import Settings
+
+    assert Settings(tts_endpoint_api_key="").tts_endpoint_api_key is None  # pyright: ignore[reportArgumentType]
+    assert Settings(tts_endpoint_api_key="  \n").tts_endpoint_api_key is None  # pyright: ignore[reportArgumentType]
+    key = Settings(tts_endpoint_api_key="k").tts_endpoint_api_key  # pyright: ignore[reportArgumentType]
+    assert key is not None and key.get_secret_value() == "k"
+
+
+def test_docs_disabled_in_prod(monkeypatch: pytest.MonkeyPatch) -> None:
+    from pydantic import SecretStr
+
+    from app.core import config
+    from app.main import create_app
+
+    strong = "x" * 40
+    strong_secret = SecretStr(strong)
+    prod = config.Settings(
+        environment="prod",
+        jwt_secret=strong_secret,
+        totp_encryption_key=strong_secret,
+        s3_secret_key=strong_secret,
+    )
+    monkeypatch.setattr("app.main.get_settings", lambda: prod)
+    app = create_app()
+    assert app.openapi_url is None and app.docs_url is None

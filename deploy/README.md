@@ -117,7 +117,7 @@ Order is enforced by `depends_on`: postgres → `migrate` (alembic upgrade head)
 docker compose run --rm --no-deps api python -m app.cli create-user --username <you> --totp
 # prints the TOTP secret once: add it to your authenticator app
 
-# Voices: there is no seeding command in the backend yet (see "Known gaps").
+docker compose run --rm --no-deps api python -m app.cli seed-voices   # default preset voice
 
 scripts/smoke-test.sh                     # through Caddy from the VM itself
 docker compose exec backup backup.sh all  # first backup now, not at 02:30
@@ -250,7 +250,5 @@ engine, and a second bucket on the same MinIO as the "off-site" target.
 
 ## Known gaps
 
-- No voice seeding command yet (`python -m app.cli` only has `create-user`): voices must be
-  inserted by a future CLI/API.
 - `/metrics` of the API is per uvicorn worker (2 workers, no Prometheus multiprocess mode): the
   API's own process metrics are sampled from one worker per scrape. Request metrics come from Caddy.

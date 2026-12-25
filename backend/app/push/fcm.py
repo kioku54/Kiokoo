@@ -191,9 +191,11 @@ _override: PushSender | None = None
 
 def fcm_credentials(settings: Settings) -> Path | None:
     """Service-account file: the explicit setting, else the Docker secret, else None."""
-    if settings.fcm_credentials_path is not None:
-        return settings.fcm_credentials_path
-    return FCM_SECRET_FILE if FCM_SECRET_FILE.is_file() else None
+    for path in (settings.fcm_credentials_path, FCM_SECRET_FILE):
+        # An empty file is a placeholder secret (gen-secrets.sh --placeholders): not configured.
+        if path is not None and path.is_file() and path.stat().st_size > 0:
+            return path
+    return None
 
 
 def make_push_sender(settings: Settings) -> PushSender:
