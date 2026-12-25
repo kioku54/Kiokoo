@@ -21,7 +21,6 @@ dependencies = [
     "numpy>=2.1",
     "soundfile>=0.12",
     "httpx>=0.28",
-    "ebooklib>=0.18",
     "beautifulsoup4>=4.12",
     "lxml>=5.3",
     "pillow>=11.0",
@@ -35,6 +34,7 @@ dev = [
     "testcontainers[postgres,minio]>=4.8",
     "ruff>=0.8",
     "pyright>=1.1.390",
+    "lxml-stubs>=0.5.1",
 ]
 
 [build-system]
