@@ -8,7 +8,8 @@ One image, two roles (architecture §7):
 * ``dispatcher``: ``synth_chapter``, ``voice_preview`` (sent to the serverless GPU endpoint).
 
 Each of the N slots loops: claim -> run the handler (heartbeat every 30 s in the background)
--> on exception :func:`queue.fail`. When idle it polls with backoff (0.5 s -> 5 s) and also
+-> on exception :func:`queue.fail`, then the kind's ``on_final_failure`` hook if the job ended
+in ``failed``. When idle it polls with backoff (0.5 s -> 5 s) and also
 wakes on ``NOTIFY job_events``.
 
 Shutdown (SIGTERM/SIGINT): stop claiming, set ``ctx.shutdown`` so handlers stop after their
@@ -37,9 +38,17 @@ from app.core.logging import configure_logging, get_logger
 from app.core.storage import Storage
 from app.jobs import queue
 from app.jobs.metrics import JOB_DURATION
-from app.jobs.registry import HANDLERS, Handler, JobContext, load_handlers, register
+from app.jobs.registry import (
+    FINAL_FAILURE_HOOKS,
+    HANDLERS,
+    FinalFailureHook,
+    Handler,
+    JobContext,
+    load_handlers,
+    register,
+)
 from app.jobs.scheduler import PeriodicTask, TaskDeps, default_tasks, run_periodic
-from app.models import Job, JobKind
+from app.models import Job, JobKind, JobStatus
 
 __all__ = ["ROLE_KINDS", "Role", "Worker", "main", "register"]
 
@@ -78,6 +87,7 @@ class Worker:
         settings: Settings,
         concurrency: int = 1,
         handlers: Mapping[JobKind, Handler] | None = None,
+        on_final_failure: Mapping[JobKind, FinalFailureHook] | None = None,
         periodic_tasks: Sequence[PeriodicTask] = (),
         listen: AsyncEngine | str | None = None,
         name: str | None = None,
@@ -90,6 +100,9 @@ class Worker:
         self.settings = settings
         self.concurrency = concurrency
         self.handlers = HANDLERS if handlers is None else handlers
+        self.on_final_failure = (
+            FINAL_FAILURE_HOOKS if on_final_failure is None else on_final_failure
+        )
         self.periodic_tasks = periodic_tasks
         self.listen = listen
         self.name = name or f"{socket.gethostname()}:{os.getpid()}"
@@ -191,7 +204,7 @@ class Worker:
 
     async def _fail(self, job: Job, exc: Exception) -> None:
         try:
-            await queue.fail(
+            status = await queue.fail(
                 self.sessionmaker,
                 job,
                 exc,
@@ -201,6 +214,13 @@ class Worker:
             )
         except Exception:
             log.exception("job.fail_not_recorded")  # the reaper will requeue it
+            return
+        hook = self.on_final_failure.get(job.kind)
+        if status is JobStatus.FAILED and hook is not None:
+            try:
+                await hook(job, self.sessionmaker, exc)
+            except Exception:
+                log.exception("job.final_failure_hook_failed")
 
     async def _requeue_after_cancel(self, job: Job) -> None:
         try:

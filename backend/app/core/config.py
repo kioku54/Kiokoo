@@ -115,6 +115,15 @@ class Settings(BaseSettings):
                 )
         return self
 
+    # --- Parsing and resegmenting (M1.5b) ------------------------------------------------
+    segment_max_chars: int = 200  # engine limit on text_tts per segment (from M0)
+    # Silences after a segment, by kind (defaults = textnorm PauseConfig defaults).
+    pause_heading_ms: int = 800
+    pause_paragraph_end_ms: int = 600
+    pause_sentence_ms: int = 250
+    pause_intro_ms: int = 1000
+    pause_scene_break_ms: int = 1200
+
 
 @lru_cache
 def get_settings() -> Settings:

@@ -133,7 +133,7 @@ async def load_chapter_plan(
     ).one_or_none()
     if row is None:
         raise PlanNotFound(f"render {render_id} / chapter {chapter_id}")
-    render, voice, chapter = row.tuple()
+    render, voice, chapter = row
 
     seg_rows = (
         await session.scalars(
