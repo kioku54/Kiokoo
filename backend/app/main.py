@@ -1,0 +1,35 @@
+"""FastAPI application factory.
+
+Run with: ``uvicorn app.main:app`` (module-level ``app``) or ``--factory app.main:create_app``.
+"""
+
+from fastapi import FastAPI, Response
+from prometheus_client import CONTENT_TYPE_LATEST, generate_latest
+
+from app.core.config import get_settings
+from app.core.logging import configure_logging
+
+API_PREFIX = "/api/v1"
+
+
+def create_app() -> FastAPI:
+    settings = get_settings()
+    configure_logging(json=settings.environment != "dev")
+
+    app = FastAPI(title="Kioku", version="0.1.0")
+
+    @app.get("/healthz", include_in_schema=False)
+    async def healthz() -> dict[str, str]:
+        return {"status": "ok"}
+
+    @app.get("/metrics", include_in_schema=False)
+    async def metrics() -> Response:
+        return Response(generate_latest(), media_type=CONTENT_TYPE_LATEST)
+
+    # Feature routers are mounted under API_PREFIX, e.g.
+    # app.include_router(books.router, prefix=API_PREFIX)
+
+    return app
+
+
+app = create_app()

@@ -1,0 +1,95 @@
+# Local development stack.
+#   docker compose -f deploy/docker-compose.dev.yml up --build
+#
+# DEV ONLY: api (8000) and MinIO (9000 S3, 9001 console) publish ports on the host so you
+# can poke at them. In production only Caddy publishes ports (80/443); Postgres, MinIO and
+# its console stay on the internal Docker network (architecture.md, Part I §10, Part II §7).
+name: kioku-dev
+
+x-minio-image: &minio-image
+  # Upstream stopped publishing minio/minio and minio/mc images; this mirror bundles `mc`.
+  image: ghcr.io/coollabsio/minio:RELEASE.2025-10-15T17-29-55Z
+
+services:
+  postgres:
+    image: postgres:17
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-audiobook}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-audiobook}
+      POSTGRES_DB: ${POSTGRES_DB:-audiobook}
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+
+  minio:
+    <<: *minio-image
+    command: ["minio", "server", "/data", "--address", ":9000", "--console-address", ":9001"]
+    environment:
+      MINIO_ROOT_USER: ${MINIO_ROOT_USER:-minioadmin}
+      MINIO_ROOT_PASSWORD: ${MINIO_ROOT_PASSWORD:-minioadmin}
+      # Alias `local` for `mc` inside this container (used by the healthcheck).
+      MC_HOST_local: http://${MINIO_ROOT_USER:-minioadmin}:${MINIO_ROOT_PASSWORD:-minioadmin}@localhost:9000
+    volumes:
+      - miniodata:/data
+    ports:
+      - "9000:9000" # dev only
+      - "9001:9001" # dev only (console)
+    healthcheck:
+      test: ["CMD", "mc", "ready", "local"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+
+  # One-shot: create the bucket and the lifecycle rule (expire cache/ after 30 days).
+  # Idempotent: `mb --ignore-existing`, and `ilm import` replaces the whole lifecycle config.
+  minio-init:
+    <<: *minio-image
+    depends_on:
+      minio:
+        condition: service_healthy
+    environment:
+      MC_HOST_local: http://${MINIO_ROOT_USER:-minioadmin}:${MINIO_ROOT_PASSWORD:-minioadmin}@minio:9000
+      S3_BUCKET: ${S3_BUCKET:-audiobook}
+    entrypoint: ["/bin/sh", "-ec"]
+    command:
+      - |
+        mc mb --ignore-existing "local/$${S3_BUCKET}"
+        echo '{"Rules":[{"ID":"expire-cache","Status":"Enabled","Filter":{"Prefix":"cache/"},"Expiration":{"Days":30}}]}' \
+          | mc ilm import "local/$${S3_BUCKET}"
+        mc ilm rule ls "local/$${S3_BUCKET}"
+    restart: "no"
+
+  api:
+    build:
+      context: ../backend
+    command:
+      ["uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8000", "--reload", "--reload-dir", "app"]
+    environment:
+      ENVIRONMENT: dev
+      DATABASE_URL: postgresql+psycopg://${POSTGRES_USER:-audiobook}:${POSTGRES_PASSWORD:-audiobook}@postgres:5432/${POSTGRES_DB:-audiobook}
+      S3_INTERNAL_ENDPOINT: http://minio:9000
+      # Presigned URLs must be fetchable by the client, so sign for the host-visible address.
+      S3_PUBLIC_ENDPOINT: ${S3_PUBLIC_ENDPOINT:-http://localhost:9000}
+      S3_ACCESS_KEY: ${MINIO_ROOT_USER:-minioadmin}
+      S3_SECRET_KEY: ${MINIO_ROOT_PASSWORD:-minioadmin}
+      S3_BUCKET: ${S3_BUCKET:-audiobook}
+      JWT_SECRET: ${JWT_SECRET:-dev-insecure-change-me}
+    volumes:
+      - ../backend:/app
+    ports:
+      - "8000:8000" # dev only
+    depends_on:
+      postgres:
+        condition: service_healthy
+      minio-init:
+        condition: service_completed_successfully
+
+  # worker / dispatcher (same image, different command) are added with the job runtime (M1.3).
+
+volumes:
+  pgdata:
+  miniodata:
