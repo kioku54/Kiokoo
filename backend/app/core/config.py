@@ -138,6 +138,22 @@ class Settings(BaseSettings):
     max_cover_bytes: int = 10 * 1024 * 1024
     presign_ttl_s: int = 3600  # presigned PUT (upload) and GET (audio, covers) URLs
 
+    # --- SSE and ETA (M1.10) ---------------------------------------------------------------
+    # Synthesis speed used when neither the (engine, voice_key) nor the engine has stats yet.
+    eta_default_chars_per_sec: float = 60.0
+    # Speech rate used to turn characters into expected audio seconds (assembly time).
+    eta_speech_chars_per_sec: float = 14.0
+    # The endpoint counts as scaled to zero after this long without a request: add cold start.
+    eta_endpoint_idle_after_s: float = 300.0
+    # Cold start added then; the measured request overhead is used when it is larger.
+    eta_cold_start_s: float = 60.0
+    sse_heartbeat_s: float = 15.0  # `: ping` comment on idle SSE connections
+    sse_client_queue_size: int = 256  # per client; oldest `progress` dropped when full
+    eta_event_min_interval_s: float = 5.0  # server-side `eta` recompute, at most this often
+    # Also recompute on a timer while clients are connected: catches queue changes that send
+    # no event (prioritize, pause/resume, cancel from the Processing actions).
+    eta_poll_interval_s: float = 15.0
+
     @model_validator(mode="after")
     def _refuse_weak_secrets_in_prod(self) -> "Settings":
         """The server is exposed to the Internet: never run prod with dev or short secrets."""

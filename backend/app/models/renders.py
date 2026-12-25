@@ -54,6 +54,10 @@ class ChapterAudio(Base):
     timings_key: Mapped[str | None]
     duration_ms: Mapped[int | None]
     chapter_key: Mapped[str | None]  # content hash, see Part II §6
+    # G5 (ETA accuracy): set when synthesis of this chapter is first claimed, cleared when the
+    # chapter is done and the predicted-vs-actual sample has been recorded in eta_samples.
+    synth_started_at: Mapped[datetime | None]
+    eta_predicted_at: Mapped[datetime | None]
     updated_at: Mapped[datetime] = mapped_column(server_default=func.now(), onupdate=func.now())
 
 

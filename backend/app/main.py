@@ -14,8 +14,10 @@ from app.api.routers import (
     books,
     chapter_text,
     devices,
+    events,
     lexicon,
     processing,
+    processing_status,
     progress,
     renders,
     voices,
@@ -57,6 +59,8 @@ def create_app() -> FastAPI:
         chapter_text.router,
         lexicon.router,
         settings_routes.router,
+        events.router,
+        processing_status.router,
     ):
         app.include_router(router, prefix=API_PREFIX)
 

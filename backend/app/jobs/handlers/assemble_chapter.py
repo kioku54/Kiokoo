@@ -39,6 +39,7 @@ from app.core.events import Event, EventType
 from app.core.logging import get_logger
 from app.core.states import transition
 from app.core.storage import Storage
+from app.eta.accuracy import record_chapter_finished
 from app.jobs import priority, queue
 from app.jobs.queue import NextJob, PermanentJobError
 from app.jobs.registry import JobContext, register
@@ -227,6 +228,8 @@ async def _commit(ctx: JobContext, plan: ChapterPlan, audio: ChapterAudio) -> No
                 "done_chars": plan.total_chars,
             },
         )
+        # ETA accuracy (G5, M1.10): predicted vs actual time of this chapter -> eta_samples.
+        await record_chapter_finished(session, plan.render_id, plan.chapter_id)
         stale = fresh.chapter_key != plan.chapter_key
         if stale:
             # Text edited during assembly: keep the audio just built (playable), re-render.
