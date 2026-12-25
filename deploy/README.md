@@ -246,7 +246,27 @@ deploy/scripts/local-test.sh down
 ```
 
 Uses `KIOKU_DOMAIN=localhost` (`api.localhost`, `media.localhost`), the fake in-process TTS
-engine, and a second bucket on the same MinIO as the "off-site" target.
+engine, and a second bucket on the same MinIO as the "off-site" target. The in-process "GPU"
+signs its segment URLs for `http://minio:9000` (`media.localhost` does not resolve inside the
+containers).
+
+## System tests (black-box, chaos)
+
+```sh
+make test-system                                  # build, start, bootstrap, test, tear down
+make test-system PYTEST_ARGS="-k resilience -s"   # one file, print recovery times
+SYSTEST_PROJECT=kioku-dbg deploy/scripts/system-test.sh up      # keep a stack to iterate on
+SYSTEST_PROJECT=kioku-dbg deploy/scripts/system-test.sh test -x tests/system/test_journey.py
+SYSTEST_PROJECT=kioku-dbg deploy/scripts/system-test.sh down
+```
+
+The production stack plus `docker-compose.local-test.yml` and `docker-compose.system-test.yml`
+(Caddy on `127.0.0.1:18443`, no monitoring/backup, short heartbeat/reaper timings, a local
+fake TTS endpoint). The account and the preset voice are created with the admin CLI; the tests
+in `backend/tests/system/` then use only HTTPS through Caddy (journeys) plus `docker` and
+`psql` for the chaos scenarios and queue invariants. Several stacks can run side by side with
+different `SYSTEST_PROJECT`, `SYSTEST_HTTPS_PORT`/`SYSTEST_HTTP_PORT` and `SYSTEST_SUBNET`.
+CI: `.github/workflows/system-tests.yml` (manual and nightly).
 
 ## Known gaps
 

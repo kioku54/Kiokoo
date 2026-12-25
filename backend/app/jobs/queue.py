@@ -19,9 +19,11 @@ Rules:
   again) and :class:`LeaseLost` is raised.
 * ``chapter_audio`` follows the job when it stops without finishing (:func:`release_chapters`):
   a ``synth_chapter`` job going back to ``queued`` (yield, retry backoff, reaper, shutdown) or
-  ``cancelled`` returns its chapter from ``synthesizing`` to ``pending``; a job that ends in
-  ``failed`` moves its chapter from ``synthesizing``/``assembling`` to ``failed``. These are
-  guarded bulk updates, so a handler that already moved the chapter is not affected.
+  ``cancelled`` returns its chapter from ``synthesizing`` to ``pending``; a queued
+  ``assemble_chapter`` job cancelled with its render returns its chapter from ``assembling`` to
+  ``pending`` (resuming the render synthesizes it again, all from cache, then assembles); a job
+  that ends in ``failed`` moves its chapter from ``synthesizing``/``assembling`` to ``failed``.
+  These are guarded bulk updates, so a handler that already moved the chapter is not affected.
 * Naive datetimes passed in are taken as UTC (the columns are ``timestamptz``).
 """
 
@@ -81,6 +83,7 @@ _CHAPTER_RELEASE: dict[tuple[JobKind, JobStatus], tuple[tuple[_CA, ...], _CA]] =
     (JobKind.SYNTH_CHAPTER, JobStatus.QUEUED): ((_CA.SYNTHESIZING,), _CA.PENDING),
     (JobKind.SYNTH_CHAPTER, JobStatus.CANCELLED): ((_CA.SYNTHESIZING,), _CA.PENDING),
     (JobKind.SYNTH_CHAPTER, JobStatus.FAILED): ((_CA.SYNTHESIZING,), _CA.FAILED),
+    (JobKind.ASSEMBLE_CHAPTER, JobStatus.CANCELLED): ((_CA.ASSEMBLING,), _CA.PENDING),
     (JobKind.ASSEMBLE_CHAPTER, JobStatus.FAILED): ((_CA.ASSEMBLING,), _CA.FAILED),
 }
 for _sources, _target in _CHAPTER_RELEASE.values():
@@ -488,15 +491,20 @@ async def cancel_render(session: AsyncSession, render_id: uuid.UUID) -> list[int
 
     Running jobs are not touched: their handler sees :func:`is_cancelled` after the current
     batch and calls :func:`mark_cancelled`. Returns the ids of the cancelled queued jobs.
+
+    The chapters of cancelled ``assemble_chapter`` jobs leave ``assembling`` (see
+    :func:`release_chapters`): otherwise nothing would ever assemble them after a resume.
     """
     await session.execute(
         update(Render)
         .where(Render.id == render_id, Render.cancelled_at.is_(None))
         .values(cancelled_at=func.now())
     )
-    return await bulk_transition(
+    ids = await bulk_transition(
         session, Job.render_id == render_id, JobStatus.CANCELLED, [JobStatus.QUEUED]
     )
+    await release_chapters(session, ids)
+    return ids
 
 
 async def pause_book(session: AsyncSession, book_id: uuid.UUID, paused: bool) -> int:

@@ -76,6 +76,59 @@ async def test_create_render_resumes_a_cancelled_one(
     assert len(queued) == 3
 
 
+async def test_resume_after_cancel_reassembles_chapters_that_were_waiting(
+    client: httpx.AsyncClient, db_sessionmaker: SM, minio_storage: Storage
+):
+    """Regression (system tests): cancel while a chapter waits for assembly, then resume."""
+    sm = db_sessionmaker
+    book_id, render_id = await _confirmed_book(client, sm, minio_storage)
+    async with session_scope(sm) as s:
+        voice_id = (await s.get(Render, render_id)).voice_id  # pyright: ignore[reportOptionalMemberAccess]
+        chapter_id = await s.scalar(
+            select(ChapterAudio.chapter_id)
+            .join(Job, Job.chapter_id == ChapterAudio.chapter_id)
+            .where(ChapterAudio.render_id == render_id, Job.priority == priority.FIRST_CHAPTER)
+        )
+        assert chapter_id is not None
+        # Chapter 1 synthesized: its synth job is done and its assembly is queued.
+        await s.execute(
+            update(Job)
+            .where(Job.render_id == render_id, Job.chapter_id == chapter_id)
+            .values(status=JobStatus.DONE)
+        )
+        await s.execute(
+            update(ChapterAudio)
+            .where(ChapterAudio.render_id == render_id, ChapterAudio.chapter_id == chapter_id)
+            .values(status=ChapterAudioStatus.ASSEMBLING)
+        )
+        await queue.enqueue(
+            s,
+            JobKind.ASSEMBLE_CHAPTER,
+            {"render_id": str(render_id), "chapter_id": str(chapter_id)},
+            priority=priority.FIRST_CHAPTER,
+            render_id=render_id,
+            chapter_id=chapter_id,
+        )
+
+    resp = await client.post(f"/processing/{book_id}/cancel")
+    assert resp.status_code == 200, resp.text
+    resp = await client.post(f"/books/{book_id}/renders", json={"voice_id": str(voice_id)})
+    assert resp.status_code == 201, resp.text
+
+    chapter = next(
+        c
+        for c in (await client.get(f"/renders/{render_id}")).json()["chapters"]
+        if c["chapter_id"] == str(chapter_id)
+    )
+    assert chapter["status"] == "pending"
+    active = [
+        j
+        for j in await jobs(sm)
+        if j.chapter_id == chapter_id and j.status in (JobStatus.QUEUED, JobStatus.RUNNING)
+    ]
+    assert [j.kind for j in active] == [JobKind.SYNTH_CHAPTER], "nothing would finish the chapter"
+
+
 async def test_create_render_needs_ready_book(client: httpx.AsyncClient, db_sessionmaker: SM):
     refs = await make_book(db_sessionmaker, with_render=False, status=BookStatus.REVIEW)
     resp = await client.post(

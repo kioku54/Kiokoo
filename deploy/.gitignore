@@ -5,3 +5,5 @@ backend.env
 alertmanager/alertmanager.yml
 # Scratch state of scripts/local-test.sh
 .local-test/
+# Scratch state and failure logs of scripts/system-test.sh
+.system-test/

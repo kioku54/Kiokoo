@@ -54,6 +54,17 @@ def test_fail_if_contains() -> None:
         engine.synthesize(["ok", "boom here"], _state(fail_if_contains="boom"))
 
 
+def test_synth_delay(monkeypatch: pytest.MonkeyPatch) -> None:
+    slept: list[float] = []
+    monkeypatch.setattr("app.tts.fake.time.sleep", slept.append)
+    engine = FakeEngine()
+    (delayed,) = engine.synthesize([TEXT], _state(synth_delay_s=0.25))
+    engine.synthesize([TEXT], _state())
+    assert slept == [0.25]  # once per call, only when asked
+    (plain,) = engine.synthesize([TEXT], _state())
+    assert np.array_equal(delayed, plain)
+
+
 def test_glitch_only_for_listed_seeds() -> None:
     engine = FakeEngine()
     text = "glitch " + "a" * 7

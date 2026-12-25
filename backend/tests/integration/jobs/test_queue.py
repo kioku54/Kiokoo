@@ -369,6 +369,28 @@ async def test_cancel_render(db_sessionmaker: SM) -> None:
     ) is ChapterAudioStatus.PENDING
 
 
+async def test_cancel_render_releases_chapters_waiting_for_assembly(db_sessionmaker: SM) -> None:
+    """Regression (system tests): a queued assemble job cancelled with its render left the
+    chapter ``assembling`` with no job, so resuming the render never finished it."""
+    sm = db_sessionmaker
+    refs = await make_render(sm, chapters=2, chapter_status=ChapterAudioStatus.ASSEMBLING)
+    waiting, running_ch = refs.chapter_ids
+    queued_id = await add_job(
+        sm, JobKind.ASSEMBLE_CHAPTER, render_id=refs.render_id, chapter_id=waiting
+    )
+    running_id = await add_job(
+        sm, JobKind.ASSEMBLE_CHAPTER, priority=0, render_id=refs.render_id, chapter_id=running_ch
+    )
+    running = await queue.claim(sm, [JobKind.ASSEMBLE_CHAPTER], "w")
+    assert running is not None and running.id == running_id
+
+    async with session_scope(sm) as s:
+        assert await queue.cancel_render(s, refs.render_id) == [queued_id]
+    assert await chapter_status(sm, refs.render_id, waiting) is ChapterAudioStatus.PENDING
+    # The running assembly is left alone: it finishes the chapter.
+    assert await chapter_status(sm, refs.render_id, running_ch) is ChapterAudioStatus.ASSEMBLING
+
+
 async def test_pause_and_resume_book(db_sessionmaker: SM) -> None:
     sm = db_sessionmaker
     refs = await make_render(sm)

@@ -1,7 +1,7 @@
 COMPOSE := docker compose -f deploy/docker-compose.dev.yml
 BACKEND := cd backend &&
 
-.PHONY: dev down test test-unit test-corpus coverage lint fmt migrate
+.PHONY: dev down test test-unit test-corpus test-system coverage lint fmt migrate
 
 dev: ## Start the local stack (postgres, minio, api with reload)
 	$(COMPOSE) up --build
@@ -20,6 +20,12 @@ test-corpus: ## Real-world EPUB corpus (downloads public-domain books into tests
 
 coverage: ## All backend tests with line+branch coverage (HTML report in backend/htmlcov)
 	$(BACKEND) uv run pytest --cov --cov-report=term-missing:skip-covered --cov-report=html
+
+# Builds the images, starts the production Compose stack (+ local-test and system-test
+# overrides) as project $(SYSTEST_PROJECT), bootstraps it with the admin CLI, runs
+# backend/tests/system over HTTPS, then tears everything down. Needs Docker; ~10 minutes.
+test-system: ## Black-box system + resilience tests on the Compose stack (PYTEST_ARGS=...)
+	deploy/scripts/system-test.sh run $(PYTEST_ARGS)
 
 lint: ## Lint, format check, type check
 	$(BACKEND) uv run ruff check . && uv run ruff format --check . && uv run pyright
