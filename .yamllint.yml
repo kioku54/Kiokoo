@@ -1,0 +1,17 @@
+# Light YAML lint for deploy/ (CI: deploy-ci.yml).
+extends: default
+rules:
+  line-length:
+    max: 140
+    level: warning
+  document-start: disable
+  truthy:
+    allowed-values: ["true", "false", "on"]
+  comments:
+    min-spaces-from-content: 1
+    ignore: |
+      deploy/provision/cloud-init.yaml
+  braces:
+    max-spaces-inside: 1
+  indentation:
+    indent-sequences: consistent

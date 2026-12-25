@@ -1,0 +1,32 @@
+# Optional Alertmanager config (deploy/README.md "Alerts"). To enable:
+#   1. cp alertmanager.yml.example alertmanager.yml (git-ignored) and edit it; put the SMTP
+#      password / bot token in deploy/secrets/ (mounted below /etc/alertmanager/)
+#   2. uncomment the `alertmanager` service in docker-compose.yml and `alerting:` in
+#      prometheus/prometheus.yml
+#   3. docker compose up -d alertmanager && docker compose restart prometheus
+#
+# Pick ONE receiver below (e-mail or Telegram) and delete the other.
+route:
+  receiver: owner
+  group_by: [alertname]
+  group_wait: 30s
+  group_interval: 5m
+  repeat_interval: 6h
+
+receivers:
+  - name: owner
+    # --- E-mail (any SMTP relay with an app password) ---
+    email_configs:
+      - to: you@example.com
+        from: kioku-alerts@example.com
+        smarthost: smtp.example.com:587
+        auth_username: kioku-alerts@example.com
+        auth_password_file: /etc/alertmanager/smtp_password
+        require_tls: true
+        send_resolved: true
+    # --- Telegram (bot from @BotFather; chat id of your chat with the bot) ---
+    # telegram_configs:
+    #   - bot_token_file: /etc/alertmanager/telegram_bot_token
+    #     chat_id: 123456789
+    #     parse_mode: HTML
+    #     send_resolved: true

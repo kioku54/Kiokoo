@@ -1,0 +1,177 @@
+# Kioku edge proxy (architecture Part I §10, Part II §6-§7).
+#
+#   api.{$KIOKU_DOMAIN}    -> api:8000    (FastAPI; SSE on /api/v1/events is never buffered)
+#   media.{$KIOKU_DOMAIN}  -> minio:9000  (S3; only presigned GET/HEAD/PUT on object keys)
+#   :2020 (Docker network) -> Caddy metrics for Prometheus; port not published
+#
+# Automatic HTTPS: port 80 only serves ACME HTTP-01 challenges and redirects to 443.
+# Caddy is the edge: no trusted_proxies, so {client_ip} is the TCP peer and incoming
+# X-Forwarded-* headers from clients are replaced, not trusted.
+#
+# Environment: KIOKU_DOMAIN (required), ACME_EMAIL (required),
+#              CADDY_CERT_ISSUER (acme | internal; "internal" only for local tests).
+{
+	email {$ACME_EMAIL}
+	cert_issuer {$CADDY_CERT_ISSUER:acme}
+	# The rate_limit handler is a plugin: give it a place in the directive order.
+	order rate_limit before basic_auth
+	# Admin API stays on loopback inside the container (used by the healthcheck only).
+	admin localhost:2019
+	metrics {
+		per_host
+	}
+	servers {
+		timeouts {
+			# Slowloris guard. read_body stays long: 200 MB uploads over mobile links.
+			read_header 15s
+			read_body 30m
+			idle 2m
+			# No write timeout: SSE responses and audio downloads are long-lived.
+		}
+	}
+	log {
+		output stdout
+		format json
+		level INFO
+	}
+}
+
+(security_headers) {
+	header {
+		Strict-Transport-Security "max-age=31536000; includeSubDomains"
+		X-Content-Type-Options "nosniff"
+		Referrer-Policy "no-referrer"
+		X-Frame-Options "DENY"
+		Content-Security-Policy "default-src 'none'; frame-ancestors 'none'"
+		-Server
+		-X-Powered-By
+	}
+}
+
+# JSON access log per site, read by fail2ban on the host (bind mount /data/caddy/logs).
+# Authorization and Cookie headers are redacted by Caddy by default.
+(access_log) {
+	log {
+		output file /var/log/caddy/{args[0]}.access.log {
+			roll_size 50MiB
+			roll_keep 10
+			roll_keep_for 720h
+		}
+		format filter {
+			wrap json
+			fields {
+				# Presigned URLs are bearer credentials for one hour: keep them out of logs.
+				request>uri query {
+					replace X-Amz-Signature REDACTED
+					replace X-Amz-Credential REDACTED
+				}
+			}
+		}
+	}
+}
+
+api.{$KIOKU_DOMAIN} {
+	import security_headers
+	import access_log api
+
+	# JSON bodies only (EPUBs go straight to MinIO with a presigned PUT).
+	request_body {
+		max_size 20MB
+	}
+
+	rate_limit {
+		zone auth {
+			match {
+				path /api/v1/auth/*
+			}
+			key {client_ip}
+			events 10
+			window 1m
+		}
+		zone api {
+			key {client_ip}
+			events 300
+			window 1m
+		}
+	}
+
+	# Internal endpoints: Prometheus scrapes api:8000/metrics on the Docker network; the
+	# OpenAPI schema is generated in CI, not served to the Internet.
+	# (handle blocks with named matchers run in the order written: this one first.)
+	@internal path /metrics /metrics/* /docs /docs/* /redoc /redoc/* /openapi.json
+	handle @internal {
+		respond 404
+	}
+
+	# SSE (Part II §6): no buffering, no compression, long reads (heartbeat every 15 s).
+	@events path /api/v1/events /api/v1/events/*
+	handle @events {
+		reverse_proxy api:8000 {
+			flush_interval -1
+			# Keep open streams alive across a config reload for a while.
+			stream_close_delay 5m
+			transport http {
+				read_timeout 10m
+			}
+		}
+	}
+
+	handle {
+		encode zstd gzip
+		reverse_proxy api:8000
+	}
+}
+
+media.{$KIOKU_DOMAIN} {
+	import security_headers
+	import access_log media
+
+	# Upload limit (Part II §7). Request bodies are streamed to MinIO, not buffered.
+	request_body {
+		max_size 200MB
+	}
+
+	# Playback issues Range requests; the GPU endpoint PUTs one WAV per segment.
+	rate_limit {
+		zone media {
+			key {client_ip}
+			events 1200
+			window 1m
+		}
+	}
+
+	# Evaluated top to bottom. Every legitimate request is a presigned object URL; MinIO
+	# checks the signature, these rules just keep everything else from reaching it.
+	route {
+		@bad_method not method GET HEAD PUT
+		header @bad_method Allow "GET, HEAD, PUT"
+		respond @bad_method 405
+
+		# MinIO admin, health, metrics and STS endpoints.
+		@minio_internal path /minio /minio/*
+		respond @minio_internal 403
+
+		# Bucket-level requests (no object key): ListObjects, GetBucketLocation, ...
+		@bucket_level path_regexp ^/[^/]*/?$
+		respond @bucket_level 403
+
+		# S3 sub-resources (ACL, policy, listing, tagging, ...), even on object keys.
+		@subresource vars_regexp {query} (?i)(^|&)(acl|analytics|attributes|cors|delete|encryption|intelligent-tiering|inventory|legal-hold|lifecycle|list-type|location|logging|metrics|notification|object-lock|ownershipcontrols|policy|policystatus|publicaccessblock|replication|requestpayment|restore|retention|select|tagging|torrent|uploads|versioning|versions|website)(=|&|$)
+		respond @subresource 403
+
+		# Only query-signed (presigned) requests.
+		@unsigned not query X-Amz-Signature=*
+		respond @unsigned 403
+
+		# SigV4 covers the Host header: pass media.<domain> through unchanged.
+		reverse_proxy minio:9000 {
+			header_up Host {host}
+		}
+	}
+}
+
+# Prometheus metrics of Caddy itself, on the internal Docker networks only (port 2020 is
+# not published).
+http://:2020 {
+	metrics /metrics
+}

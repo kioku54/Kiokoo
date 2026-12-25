@@ -1,0 +1,7 @@
+# Real secrets and host-specific configuration never enter git.
+secrets/*
+!secrets/README.md
+backend.env
+alertmanager/alertmanager.yml
+# Scratch state of scripts/local-test.sh
+.local-test/

@@ -1,0 +1,39 @@
+#cloud-config
+# Optional first-boot config for an Ubuntu 24.04 VM (paste as "user data" at the provider).
+# It only creates the deploy user with your SSH key and turns off password/root SSH, so the
+# VM is never reachable with a password, not even for the minutes before bootstrap.sh runs.
+# Everything else is done by deploy/provision/bootstrap.sh (idempotent, provider-agnostic).
+#
+# Replace the key below. Then follow deploy/README.md "First deploy".
+users:
+  - name: kioku
+    groups: [sudo]
+    shell: /bin/bash
+    lock_passwd: true
+    sudo: "ALL=(ALL) NOPASSWD:ALL"
+    ssh_authorized_keys:
+      - ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIReplaceWithYourPublicKey you@laptop
+
+disable_root: true
+ssh_pwauth: false
+
+timezone: Etc/UTC
+package_update: true
+package_upgrade: true
+packages:
+  - git
+  - ca-certificates
+  - curl
+
+write_files:
+  - path: /etc/ssh/sshd_config.d/10-kioku.conf
+    permissions: "0644"
+    content: |
+      PermitRootLogin no
+      PasswordAuthentication no
+      KbdInteractiveAuthentication no
+      AuthenticationMethods publickey
+      AllowUsers kioku
+
+runcmd:
+  - [systemctl, reload, ssh]

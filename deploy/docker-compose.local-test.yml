@@ -1,0 +1,49 @@
+# Local rehearsal of the production stack on a laptop (Docker Desktop / Linux).
+# NOT for the server. Caddy issues certificates from its internal CA for api.localhost and
+# media.localhost, data goes to deploy/.local-test/, and the "off-site" bucket is a second
+# bucket on the same MinIO. See deploy/README.md "Local rehearsal".
+#
+#   deploy/scripts/local-test.sh up      # secrets + env + build + up
+#   deploy/scripts/smoke-test.sh         # checks through Caddy
+#   deploy/scripts/local-test.sh down    # stop and delete everything
+services:
+  caddy:
+    environment:
+      CADDY_CERT_ISSUER: internal
+
+  dispatcher:
+    environment:
+      TTS_ENDPOINT_KIND: inprocess # fake engine inside the dispatcher, no GPU
+
+  backup:
+    depends_on:
+      minio-init:
+        condition: service_completed_successfully
+      offsite-init:
+        condition: service_completed_successfully
+
+  # Creates the local stand-in for the off-site bucket.
+  offsite-init:
+    image: ghcr.io/coollabsio/minio:RELEASE.2025-10-15T17-29-55Z
+    entrypoint: ["/bin/sh", "-ec"]
+    command:
+      - |
+        mc alias set local http://minio:9000 "$${MINIO_ROOT_USER}" "$$(cat /run/secrets/minio_root_password)" >/dev/null
+        mc mb --ignore-existing "local/$${OFFSITE_S3_BUCKET}"
+    environment:
+      MINIO_ROOT_USER: ${MINIO_ROOT_USER:-kioku-root}
+      OFFSITE_S3_BUCKET: ${OFFSITE_S3_BUCKET}
+    secrets:
+      - minio_root_password
+    networks:
+      - data
+    depends_on:
+      minio:
+        condition: service_healthy
+    restart: "no"
+
+  # Docker Desktop's VM root is not a shared mount: drop `rslave`.
+  node-exporter:
+    volumes: !override
+      - /:/host:ro
+      - textfile:/textfile:ro

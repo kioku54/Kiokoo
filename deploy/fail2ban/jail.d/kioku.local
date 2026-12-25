@@ -1,0 +1,28 @@
+# Installed by deploy/provision/bootstrap.sh (placeholders @...@ are substituted there).
+
+[DEFAULT]
+# Never ban the admin network.
+ignoreip = 127.0.0.1/8 ::1 @IGNORE_CIDR@
+
+[sshd]
+enabled = true
+mode = aggressive
+port = @SSH_PORT@
+backend = systemd
+maxretry = 5
+findtime = 10m
+bantime = 1h
+
+# Brute force against the API login (the app itself blocks an IP after 5 failures in 15 min
+# with 429; this bans IPs that keep going). Caddy runs in Docker, so the ban must be in the
+# DOCKER-USER chain: INPUT rules (ufw) never see traffic to published container ports.
+[kioku-caddy-auth]
+enabled = true
+filter = kioku-caddy-auth
+logpath = @DATA_MOUNT@/caddy/logs/api.access.log
+backend = auto
+maxretry = 10
+findtime = 10m
+bantime = 6h
+banaction = iptables-allports
+chain = DOCKER-USER
