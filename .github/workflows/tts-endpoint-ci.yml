@@ -1,0 +1,55 @@
+name: tts-endpoint-ci
+
+# The endpoint depends on backend/ by path, so backend changes can break it too.
+on:
+  push:
+    paths:
+      - "tts-endpoint/**"
+      - "backend/app/**"
+      - "backend/pyproject.toml"
+      - ".github/workflows/tts-endpoint-ci.yml"
+  pull_request:
+    paths:
+      - "tts-endpoint/**"
+      - "backend/app/**"
+      - "backend/pyproject.toml"
+      - ".github/workflows/tts-endpoint-ci.yml"
+
+concurrency:
+  group: tts-endpoint-ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: tts-endpoint
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: astral-sh/setup-uv@v6
+        with:
+          enable-cache: true
+          cache-dependency-glob: tts-endpoint/uv.lock
+
+      # Not --frozen: a backend dependency change re-locks here instead of failing the build
+      # (commit the refreshed tts-endpoint/uv.lock afterwards).
+      - name: Install dependencies
+        run: uv sync
+
+      - name: Ruff lint
+        run: uv run ruff check .
+
+      - name: Ruff format
+        run: uv run ruff format --check .
+
+      - name: Pyright
+        run: uv run pyright
+
+      - name: Pytest
+        run: uv run pytest -q
+
+      - name: Build dev image
+        working-directory: .
+        run: docker build -f tts-endpoint/Dockerfile -t kioku-tts-endpoint:ci .
