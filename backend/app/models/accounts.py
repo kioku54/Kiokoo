@@ -25,7 +25,9 @@ class Device(Base):
     id: Mapped[uuid.UUID] = mapped_column(primary_key=True, server_default=UUID_PK_DEFAULT)
     user_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"))
     name: Mapped[str | None]  # "Pixel 8", "iPad"
+    # G3: sha256 (hex) of the random part of the current refresh token `{device_id}.{random}`.
     refresh_hash: Mapped[str]
+    refresh_expires_at: Mapped[datetime]
     push_token: Mapped[str | None]  # FCM token, refreshed on every app start
     last_seen_at: Mapped[datetime | None]
     revoked_at: Mapped[datetime | None]
@@ -38,7 +40,7 @@ class LoginAttempt(Base):
     __table_args__ = (Index(None, "ip", "at"),)
 
     id: Mapped[int] = mapped_column(BigInteger, primary_key=True, autoincrement=True)
-    # SQLAlchemy's psycopg dialect returns inet values as strings by default.
+    # Bound as str; psycopg returns IPv4Address/IPv6Address when loading.
     ip: Mapped[str] = mapped_column(INET)
     at: Mapped[datetime] = mapped_column(server_default=func.now())
     success: Mapped[bool]
