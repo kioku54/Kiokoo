@@ -35,6 +35,7 @@ dev = [
     "ruff>=0.8",
     "pyright>=1.1.390",
     "lxml-stubs>=0.5.1",
+    "imageio-ffmpeg>=0.8.2",
 ]
 
 [build-system]
