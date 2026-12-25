@@ -8,7 +8,11 @@ Roman numerals are converted only where they are unambiguous:
   ``Chương IV`` → ``Chương bốn``, ``thế kỷ XX`` → ``thế kỷ hai mươi``;
 * after ``thứ`` as an ordinal: ``thứ II`` → ``thứ hai``, ``thứ IV`` → ``thứ tư``;
 * in headings only (``heading=True``): a numeral that is the whole heading or starts it and is
-  followed by ``.``, ``:``, ``)`` or a dash (``IV. Kết luận`` → ``bốn. Kết luận``).
+  followed by ``.``, ``:``, ``)`` or a dash (``IV. Kết luận`` → ``bốn. Kết luận``);
+* anywhere: a text that is nothing but a numeral with optional dashes/``.:)`` around it
+  (``VIII``, ``- III -``, ``II. -``), or that starts with a numeral followed by ``.–``/``.-``
+  (``IV.– PHỤNG-SỰ TỔ-TÔN``). Many books set section numbers as plain paragraphs instead of
+  headings, so these are read like heading numbers.
 
 Numerals must be uppercase and valid (``IIII`` is rejected). The single letters ``C``, ``D``,
 ``L`` and ``M`` are never treated as numerals (``Phần C`` is a label). The English pronoun
@@ -32,6 +36,8 @@ _KEYWORDS = (
 _KEYWORD_RE = re.compile(rf"(?<!\w)(?P<kw>(?i:{_KEYWORDS}))\s+(?P<num>[IVXLCDM]+)(?!\w)")
 _ORDINAL_RE = re.compile(r"(?<!\w)(?P<kw>(?i:thứ))\s+(?P<num>[IVXLCDM]+)(?!\w)")
 _HEADING_START_RE = re.compile(r"^(?P<num>[IVXLCDM]+)(?=\s*(?:[.:)\-–]|$))")
+_STANDALONE_RE = re.compile(r"^(?P<pre>[\s\-–]*)(?P<num>[IVXLCDM]+)(?P<post>[\s.:)\-–]*)$")
+_SECTION_START_RE = re.compile(r"^(?P<pre>)(?P<num>[IVXLCDM]+)(?P<post>\.\s?[-–])")
 
 
 def roman_to_int(numeral: str) -> int | None:
@@ -73,8 +79,17 @@ def _heading_start(match: re.Match[str]) -> str:
     return match.group(0) if value is None else read_integer(value)
 
 
+def _standalone(match: re.Match[str]) -> str:
+    value = _value(match.group("num"))
+    if value is None:
+        return match.group(0)
+    return f"{match.group('pre')}{read_integer(value)}{match.group('post')}"
+
+
 def normalize_roman(text: str, *, heading: bool = False) -> str:
     """Spell out Roman numerals in keyword contexts (and at the start of a heading)."""
+    text = _STANDALONE_RE.sub(_standalone, text)
+    text = _SECTION_START_RE.sub(_standalone, text)
     text = _KEYWORD_RE.sub(_keyword, text)
     text = _ORDINAL_RE.sub(_ordinal, text)
     if heading:

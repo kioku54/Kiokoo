@@ -71,4 +71,5 @@ asyncio_default_test_loop_scope = "session"
 testpaths = ["tests"]
 markers = [
     "integration: needs Docker (testcontainers); skipped when Docker is unavailable",
+    "corpus: real-world EPUB corpus (downloaded books); deselected unless `-m corpus`",
 ]

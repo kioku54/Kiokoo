@@ -3,7 +3,7 @@
 Removed markers:
 
 * bracketed numbers or asterisks: ``[1]``, ``[23]``, ``[*]``, ``{4}``;
-* parenthesised asterisks: ``(*)``, ``(**)``;
+* parenthesised asterisks: ``(*)``, ``(**)``, also with inner spaces (``( * )``, ``[ 1 ]``);
 * superscript digits: ``¹²³`` (except ``²``/``³`` right after a length unit such as ``m²``,
   ``km²``, ``cm³``);
 * asterisks, daggers and double daggers glued to the end of a word: ``Hà Nội*``, ``tên†``.
@@ -19,7 +19,7 @@ import re
 
 from app.textnorm.unicode import collapse_whitespace
 
-_BRACKETED = re.compile(r"\s*(?:\[(?:\d{1,3}|\*{1,3})\]|\{\d{1,3}\}|\(\*{1,3}\))")
+_BRACKETED = re.compile(r"\s*(?:\[\s?(?:\d{1,3}|\*{1,3})\s?\]|\{\d{1,3}\}|\(\s?\*{1,3}\s?\))")
 _SUPERSCRIPT = re.compile(r"([^\W⁰¹²³⁴⁵⁶⁷⁸⁹]*)([⁰¹²³⁴⁵⁶⁷⁸⁹]+)")
 _GLUED_MARK = re.compile(r"(?<=[^\W\d_])[*†‡]{1,3}(?=[\s.,;:!?)\"']|$)")
 _STANDALONE_DAGGER = re.compile(r"\s*[†‡]+")

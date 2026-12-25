@@ -6,7 +6,9 @@ removed, nothing else (the reader sees the book's own wording).
 ``normalize_for_tts`` produces ``segments.text_tts`` from any text (it re-applies the display
 clean-up first, so it is idempotent on display text). Order of the passes:
 
-1. Unicode clean-up (:mod:`unicode`) and footnote markers (:mod:`footnotes`);
+1. Unicode clean-up (:mod:`unicode`) and footnote markers (:mod:`footnotes`); for Vietnamese,
+   look-alike letters are folded too (Latin eth ``Ð`` → ``Đ``, see
+   :func:`~app.textnorm.unicode.fold_vietnamese_lookalikes`);
 2. pronunciation lexicon (global + per-book, user entries win over built-ins);
 3. built-in abbreviations and units (:mod:`abbreviations`);
 4. Roman numerals (keyword contexts; heading start when ``heading=True``) (:mod:`roman`);
@@ -30,7 +32,11 @@ from app.textnorm.footnotes import remove_footnote_markers
 from app.textnorm.lexicon import Lexicon
 from app.textnorm.numbers import normalize_currency_percent, normalize_numbers
 from app.textnorm.roman import normalize_roman
-from app.textnorm.unicode import collapse_whitespace, normalize_unicode
+from app.textnorm.unicode import (
+    collapse_whitespace,
+    fold_vietnamese_lookalikes,
+    normalize_unicode,
+)
 
 _TERMINAL = (".", "!", "?", '"', "'", ")", "]")
 
@@ -54,8 +60,10 @@ def normalize_for_tts(
 ) -> str:
     """Text to send to the TTS engine for ``text`` (see module docstring)."""
     display = normalize_display(text)
-    result = lexicon.apply(display)
-    if is_vietnamese(language):
+    vietnamese = is_vietnamese(language)
+    result = fold_vietnamese_lookalikes(display) if vietnamese else display
+    result = lexicon.apply(result)
+    if vietnamese:
         result = expand_abbreviations(result)
         result = normalize_roman(result, heading=heading)
         result = normalize_dates_times(result)

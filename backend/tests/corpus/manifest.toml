@@ -1,0 +1,312 @@
+# Real-world EPUB corpus for the `corpus` test suite (see tests/corpus/README.md).
+#
+# Only public-domain or freely licensed books. Files are downloaded by `fetch.py` into the
+# git-ignored `.cache/` directory and are never committed.
+#
+# Fields:
+#   id        stable key, also the cache file name (`.cache/<id>.epub`)
+#   title     human-readable title (for reports)
+#   source    "wikisource-vi" | "gutenberg" | "standard-ebooks" | "derived"
+#   url       pinned download URL (absent for derived books)
+#   sha256    expected sha256 of the downloaded file; "" when the source regenerates the file on
+#             every request (WS Export builds a fresh EPUB with new zip timestamps each time), in
+#             which case the first download is kept in the cache and its hash recorded in
+#             `.cache/lock.json`
+#   licence   licence of the text and where it was checked
+#   language  expected `dc:language` primary subtag
+#   features  structural traits the book was chosen for
+#   expect    "ok" (parse_epub must succeed) or "ingest-error" (must raise IngestError)
+#   derive    for source = "derived": { from = <id>, op = "strip-toc" }
+
+# -- Vietnamese: Wikisource (vi) through WS Export -------------------------------------------
+# Licence templates were read from each page with the MediaWiki API (prop=templates):
+# PD-old / PVCC-cũ = author died long ago; PVCC-Việt Nam = public domain in Viet Nam (author
+# died 50+ years ago); PVCC-CPVN = official state document, not protected (Vietnamese IP law
+# art. 15). WS Export adds Wikisource contributor credits (CC BY-SA 4.0) in `about.xhtml`.
+
+[[book]]
+id = "vi-truyen-kieu"
+title = "Truyện Kiều (Nguyễn Du)"
+source = "wikisource-vi"
+url = "https://ws-export.wmcloud.org/?format=epub-3&lang=vi&page=Truy%E1%BB%87n_Ki%E1%BB%81u&fonts=&images=false"
+sha256 = ""
+licence = "Public domain (PD-old, PVCC-cũ) — https://vi.wikisource.org/wiki/Truyện_Kiều"
+language = "vi"
+features = ["poetry", "single-file", "luc-bat"]
+expect = "ok"
+
+[[book]]
+id = "vi-luc-van-tien"
+title = "Lục Vân Tiên (bản Quốc ngữ 2082 câu) (Nguyễn Đình Chiểu)"
+source = "wikisource-vi"
+url = "https://ws-export.wmcloud.org/?format=epub-3&lang=vi&page=L%E1%BB%A5c_V%C3%A2n_Ti%C3%AAn_(b%E1%BA%A3n_Qu%E1%BB%91c_ng%E1%BB%AF_2082_c%C3%A2u)&fonts=&images=false"
+sha256 = ""
+licence = "Public domain (PD-old, PVCC-cũ) — https://vi.wikisource.org/wiki/Lục_Vân_Tiên_(bản_Quốc_ngữ_2082_câu)"
+language = "vi"
+features = ["poetry", "subpages"]
+expect = "ok"
+
+[[book]]
+id = "vi-chinh-phu-ngam"
+title = "Chinh phụ ngâm (Đặng Trần Côn, Đoàn Thị Điểm)"
+source = "wikisource-vi"
+url = "https://ws-export.wmcloud.org/?format=epub-3&lang=vi&page=Chinh_ph%E1%BB%A5_ng%C3%A2m&fonts=&images=false"
+sha256 = ""
+licence = "Public domain (PD-old, PVCC-cũ) — https://vi.wikisource.org/wiki/Chinh_phụ_ngâm"
+language = "vi"
+features = ["poetry", "song-that-luc-bat", "han-viet"]
+expect = "ok"
+
+[[book]]
+id = "vi-cung-oan-1905"
+title = "Cung oán ngâm khúc (bản Edmond Nordemann 1905) (Nguyễn Gia Thiều)"
+source = "wikisource-vi"
+url = "https://ws-export.wmcloud.org/?format=epub-3&lang=vi&page=Cung_o%C3%A1n_ng%C3%A2m_kh%C3%BAc_(b%E1%BA%A3n_Edmond_Nordemann_1905)&fonts=&images=false"
+sha256 = ""
+licence = "Public domain (PD-old, PD-1923, PVCC-cũ) — https://vi.wikisource.org/wiki/Cung_oán_ngâm_khúc_(bản_Edmond_Nordemann_1905)"
+language = "vi"
+features = ["poetry", "roman-numeral-subpages", "annotations"]
+expect = "ok"
+
+[[book]]
+id = "vi-tat-den"
+title = "Tắt đèn (Ngô Tất Tố)"
+source = "wikisource-vi"
+url = "https://ws-export.wmcloud.org/?format=epub-3&lang=vi&page=T%E1%BA%AFt_%C4%91%C3%A8n&fonts=&images=false"
+sha256 = ""
+licence = "Public domain in Viet Nam (PVCC-Việt Nam; author d. 1954) — https://vi.wikisource.org/wiki/Tắt_đèn"
+language = "vi"
+features = ["novel", "dialogue", "chapters-as-subpages"]
+expect = "ok"
+
+[[book]]
+id = "vi-lam-di"
+title = "Làm đĩ (Vũ Trọng Phụng)"
+source = "wikisource-vi"
+url = "https://ws-export.wmcloud.org/?format=epub-3&lang=vi&page=L%C3%A0m_%C4%91%C4%A9&fonts=&images=false"
+sha256 = ""
+licence = "Public domain in Viet Nam (PVCC-Việt Nam; author d. 1939) — https://vi.wikisource.org/wiki/Làm_đĩ"
+language = "vi"
+features = ["novel", "foreign-words", "dialogue"]
+expect = "ok"
+
+[[book]]
+id = "vi-leu-chong"
+title = "Lều chõng (Ngô Tất Tố)"
+source = "wikisource-vi"
+url = "https://ws-export.wmcloud.org/?format=epub-3&lang=vi&page=L%E1%BB%81u_ch%C3%B5ng&fonts=&images=false"
+sha256 = ""
+licence = "Public domain in Viet Nam (PVCC-Việt Nam; author d. 1954) — https://vi.wikisource.org/wiki/Lều_chõng"
+language = "vi"
+features = ["novel", "han-viet", "chapters-as-subpages"]
+expect = "ok"
+
+[[book]]
+id = "vi-viec-lang"
+title = "Việc làng (Ngô Tất Tố)"
+source = "wikisource-vi"
+url = "https://ws-export.wmcloud.org/?format=epub-3&lang=vi&page=Vi%E1%BB%87c_l%C3%A0ng&fonts=&images=false"
+sha256 = ""
+licence = "Public domain in Viet Nam (PVCC-Việt Nam; author d. 1954) — https://vi.wikisource.org/wiki/Việc_làng"
+language = "vi"
+features = ["reportage", "numbers", "money"]
+expect = "ok"
+
+[[book]]
+id = "vi-nua-chung-xuan"
+title = "Nửa chừng xuân (Khái Hưng)"
+source = "wikisource-vi"
+url = "https://ws-export.wmcloud.org/?format=epub-3&lang=vi&page=N%E1%BB%ADa_ch%E1%BB%ABng_xu%C3%A2n&fonts=&images=false"
+sha256 = ""
+licence = "Public domain in Viet Nam (PVCC-Việt Nam; author d. 1947) — https://vi.wikisource.org/wiki/Nửa_chừng_xuân"
+language = "vi"
+features = ["novel", "nested-parts"]
+expect = "ok"
+
+[[book]]
+id = "vi-hoang-le"
+title = "Hoàng Lê nhất thống chí (Ngô gia văn phái)"
+source = "wikisource-vi"
+url = "https://ws-export.wmcloud.org/?format=epub-3&lang=vi&page=Ho%C3%A0ng_L%C3%AA_nh%E1%BA%A5t_th%E1%BB%91ng_ch%C3%AD&fonts=&images=false"
+sha256 = ""
+licence = "Public domain (PD-old, PVCC-Việt Nam, PVCC-cũ) — https://vi.wikisource.org/wiki/Hoàng_Lê_nhất_thống_chí"
+language = "vi"
+features = ["novel", "roman-numerals-hoi", "dates", "footnotes"]
+expect = "ok"
+
+[[book]]
+id = "vi-viet-nam-phong-tuc"
+title = "Việt Nam phong tục (Phan Kế Bính)"
+source = "wikisource-vi"
+url = "https://ws-export.wmcloud.org/?format=epub-3&lang=vi&page=Vi%E1%BB%87t_Nam_phong_t%E1%BB%A5c&fonts=&images=false"
+sha256 = ""
+licence = "Public domain (PD-old-80, PVCC-cũ-80; author d. 1921) — https://vi.wikisource.org/wiki/Việt_Nam_phong_tục"
+language = "vi"
+features = ["non-fiction", "nested-parts", "many-small-chapters"]
+expect = "ok"
+
+[[book]]
+id = "vi-dong-duong"
+title = "Đông Dương ngày xưa và ngày nay"
+source = "wikisource-vi"
+url = "https://ws-export.wmcloud.org/?format=epub-3&lang=vi&page=%C4%90%C3%B4ng_D%C6%B0%C6%A1ng_ng%C3%A0y_x%C6%B0a_v%C3%A0_ng%C3%A0y_nay&fonts=&images=false"
+sha256 = ""
+licence = "Public domain (PD-1996, PVCC-1996) — https://vi.wikisource.org/wiki/Đông_Dương_ngày_xưa_và_ngày_nay"
+language = "vi"
+features = ["non-fiction", "numbers", "dates", "foreign-names", "roman-numerals-chuong"]
+expect = "ok"
+
+[[book]]
+id = "vi-hien-phap-1946"
+title = "Hiến pháp Việt Nam Dân chủ Cộng hòa 1946"
+source = "wikisource-vi"
+url = "https://ws-export.wmcloud.org/?format=epub-3&lang=vi&page=Hi%E1%BA%BFn_ph%C3%A1p_Vi%E1%BB%87t_Nam_D%C3%A2n_ch%E1%BB%A7_C%E1%BB%99ng_h%C3%B2a_1946&fonts=&images=false"
+sha256 = ""
+licence = "Not protected: official state document (PVCC-CPVN) — https://vi.wikisource.org/wiki/Hiến_pháp_Việt_Nam_Dân_chủ_Cộng_hòa_1946"
+language = "vi"
+features = ["legal", "roman-numerals-chuong", "dieu-numbers", "single-file"]
+expect = "ok"
+
+[[book]]
+id = "vi-luat-thu-do-2012"
+title = "Luật Thủ đô 2012"
+source = "wikisource-vi"
+url = "https://ws-export.wmcloud.org/?format=epub-3&lang=vi&page=Lu%E1%BA%ADt_Th%E1%BB%A7_%C4%91%C3%B4_n%C6%B0%E1%BB%9Bc_C%E1%BB%99ng_h%C3%B2a_x%C3%A3_h%E1%BB%99i_ch%E1%BB%A7_ngh%C4%A9a_Vi%E1%BB%87t_Nam_2012&fonts=&images=false"
+sha256 = ""
+licence = "Not protected: official state document (PVCC-CPVN) — https://vi.wikisource.org/wiki/Luật_Thủ_đô_nước_Cộng_hòa_xã_hội_chủ_nghĩa_Việt_Nam_2012"
+language = "vi"
+features = ["legal", "modern", "numbers", "dates", "abbreviations", "single-file"]
+expect = "ok"
+
+# -- Project Gutenberg (public domain in the USA; PG licence for the files) -------------------
+# Checked against https://www.gutenberg.org/cache/epub/feeds/pg_catalog.csv. Project Gutenberg
+# has no Vietnamese-language book. PG occasionally rebuilds its files; on a sha256 mismatch,
+# re-check the book and update the pin with `fetch.py --print-hashes`.
+
+[[book]]
+id = "pg-pride-and-prejudice-epub3"
+title = "Pride and Prejudice (Jane Austen)"
+source = "gutenberg"
+url = "https://www.gutenberg.org/cache/epub/1342/pg1342-images-3.epub"
+sha256 = "a36a798e6f65bda31880e50be6a758cba50e9488de98b98f0944e04d2a8e27ac"
+licence = "Public domain in the USA (Project Gutenberg #1342)"
+language = "en"
+features = ["epub3", "illustrated", "many-chapters"]
+expect = "ok"
+
+[[book]]
+id = "pg-alice-epub2"
+title = "Alice's Adventures in Wonderland (Lewis Carroll)"
+source = "gutenberg"
+url = "https://www.gutenberg.org/cache/epub/11/pg11.epub"
+sha256 = "625ab7b2388bfdc2252f4154a03469258788c77caa62aeb9727e08d4c55800fa"
+licence = "Public domain in the USA (Project Gutenberg #11)"
+language = "en"
+features = ["epub2", "ncx"]
+expect = "ok"
+
+[[book]]
+id = "pg-hamlet-epub3"
+title = "Hamlet (William Shakespeare)"
+source = "gutenberg"
+url = "https://www.gutenberg.org/cache/epub/1524/pg1524-images-3.epub"
+sha256 = "4fb9bbd5602cc4b20c4bb42880771a9229d159ad68715cf94bcab00639037d13"
+licence = "Public domain in the USA (Project Gutenberg #1524)"
+language = "en"
+features = ["epub3", "play", "speaker-names"]
+expect = "ok"
+
+[[book]]
+id = "pg-leaves-of-grass-epub3"
+title = "Leaves of Grass (Walt Whitman)"
+source = "gutenberg"
+url = "https://www.gutenberg.org/cache/epub/1322/pg1322-images-3.epub"
+sha256 = "82a7fbe96015c9e03ecab4480d3fa3f243d274b38210ea3b2b4175dac4b5c1d5"
+licence = "Public domain in the USA (Project Gutenberg #1322)"
+language = "en"
+features = ["epub3", "poetry", "nested-parts", "hundreds-of-chapters"]
+expect = "ok"
+
+[[book]]
+id = "pg-war-and-peace-epub3"
+title = "War and Peace (Leo Tolstoy, tr. Maude)"
+source = "gutenberg"
+url = "https://www.gutenberg.org/cache/epub/2600/pg2600-images-3.epub"
+sha256 = "c856e9e16693084763aa3fd68f1b1b6dbc41123db6c1e5bb48af78302f2f921e"
+licence = "Public domain in the USA (Project Gutenberg #2600)"
+language = "en"
+features = ["epub3", "nested-parts", "very-long", "roman-numeral-headings"]
+expect = "ok"
+
+[[book]]
+id = "pg-gibbon-vol1-epub3"
+title = "The History of the Decline and Fall of the Roman Empire, Vol. 1 (Edward Gibbon)"
+source = "gutenberg"
+url = "https://www.gutenberg.org/cache/epub/731/pg731-images-3.epub"
+sha256 = "a9f8ad8ba81cfcf01dfcb2432a62c750689ab72a23a2f34954dad275b9bc948e"
+licence = "Public domain in the USA (Project Gutenberg #731)"
+language = "en"
+features = ["epub3", "footnotes", "roman-numeral-headings"]
+expect = "ok"
+
+[[book]]
+id = "pg-candide-fr-epub3"
+title = "Candide, ou l'optimisme (Voltaire)"
+source = "gutenberg"
+url = "https://www.gutenberg.org/cache/epub/4650/pg4650-images-3.epub"
+sha256 = "52f706dea0bad8e08913b254333901f3f6dfb1b472a90a8802b97b9604986d59"
+licence = "Public domain in the USA (Project Gutenberg #4650)"
+language = "fr"
+features = ["epub3", "non-vietnamese", "roman-numeral-chapters"]
+expect = "ok"
+
+# -- Standard Ebooks (CC0 1.0 for the production; texts public domain in the USA) ------------
+# Download links go through a "download started" page with a meta-refresh token URL; fetch.py
+# follows that single meta refresh (as a browser would). Never follow other links on that page.
+
+[[book]]
+id = "se-time-machine"
+title = "The Time Machine (H. G. Wells)"
+source = "standard-ebooks"
+url = "https://standardebooks.org/ebooks/h-g-wells/the-time-machine/downloads/h-g-wells_the-time-machine.epub"
+sha256 = "e27f560ac86ace1562b5bed6af83d80add46ce6afb97f951de2c3d04b9e2168c"
+licence = "CC0 1.0 (Standard Ebooks); text public domain in the USA"
+language = "en"
+features = ["epub3", "se-nav", "landmarks", "endnotes-none"]
+expect = "ok"
+
+[[book]]
+id = "se-persuasion"
+title = "Persuasion (Jane Austen)"
+source = "standard-ebooks"
+url = "https://standardebooks.org/ebooks/jane-austen/persuasion/downloads/jane-austen_persuasion.epub"
+sha256 = "dce3f14185449b3907e7ea8a3539fdad4de99d0fe35cf12ef4665f4c34a2d82e"
+licence = "CC0 1.0 (Standard Ebooks); text public domain in the USA"
+language = "en"
+features = ["epub3", "se-nav", "nested-volumes"]
+expect = "ok"
+
+[[book]]
+id = "se-macbeth"
+title = "Macbeth (William Shakespeare)"
+source = "standard-ebooks"
+url = "https://standardebooks.org/ebooks/william-shakespeare/macbeth/downloads/william-shakespeare_macbeth.epub"
+sha256 = "82a266e33cae11a4cfa0d9845d12503c15cd5237aa7ecb1e59f043af6c56dcbd"
+licence = "CC0 1.0 (Standard Ebooks); text public domain in the USA"
+language = "en"
+features = ["epub3", "se-nav", "play", "tables-for-dialogue", "endnotes"]
+expect = "ok"
+
+# -- Derived ---------------------------------------------------------------------------------
+# Built locally from a downloaded book; exercises the no-TOC (spine) fallback on real markup.
+
+[[book]]
+id = "derived-alice-no-toc"
+title = "Alice's Adventures in Wonderland, TOC removed"
+source = "derived"
+sha256 = ""
+licence = "Public domain in the USA (derived from Project Gutenberg #11)"
+language = "en"
+features = ["no-toc", "spine-fallback"]
+expect = "ok"
+derive = { from = "pg-alice-epub2", op = "strip-toc" }
