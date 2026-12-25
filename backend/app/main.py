@@ -9,6 +9,7 @@ from prometheus_client import CONTENT_TYPE_LATEST, generate_latest
 from app.api.errors import install_error_handlers
 from app.api.middleware import RequestIdMiddleware
 from app.api.routers import auth, devices
+from app.api.routers import settings as settings_routes
 from app.core.config import get_settings
 from app.core.logging import configure_logging
 
@@ -33,7 +34,7 @@ def create_app() -> FastAPI:
 
     # Feature routers are mounted under API_PREFIX. Every route sets an explicit, stable
     # operation_id (`<tag>_<action>`): the Dart client is generated from it.
-    for router in (auth.router, devices.router):
+    for router in (auth.router, devices.router, settings_routes.router):
         app.include_router(router, prefix=API_PREFIX)
 
     return app
