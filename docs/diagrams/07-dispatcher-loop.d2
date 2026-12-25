@@ -1,0 +1,39 @@
+title: "7. Dispatcher loop and priority order" {
+  shape: text
+  near: top-center
+  style: {font-size: 28; bold: true}
+}
+
+direction: right
+
+loop: Dispatcher loop (worker-cpu) {
+  direction: right
+  claim: claim synth_chapter\nORDER BY priority, created_at\nskip paused renders
+  batch: send 1 batch to the\nserverless GPU endpoint, wait\nupdate done_chars
+  more: Segments left\nto render? {shape: diamond}
+  prio: Higher-priority\njob waiting? {shape: diamond}
+  yield: yield_back\nreturn job to queue
+  done: complete\n→ create assemble_chapter {style.fill: "#dcfce7"}
+
+  claim -> batch
+  batch -> more
+  more -> prio: yes
+  more -> done: no
+  prio -> batch: no
+  prio -> yield: yes
+  yield -> claim: claim next job
+  done -> claim: claim next job
+}
+
+levels: Priority levels (lower runs first) {
+  shape: sql_table
+  "0": voice_preview
+  "1": open chapter without audio
+  "2": Prioritize whole book
+  "5": 2 lookahead chapters
+  "10": chapter 1 of a new render
+  "100 + idx": remaining chapters
+  "500 + idx": stale chapters
+}
+
+levels -> loop.claim: decides the order {style.stroke-dash: 3}

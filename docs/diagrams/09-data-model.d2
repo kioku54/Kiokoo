@@ -1,0 +1,145 @@
+title: "9. Data model (Postgres)" {
+  shape: text
+  near: top-center
+  style: {font-size: 28; bold: true}
+}
+
+direction: right
+
+users: {
+  shape: sql_table
+  id: uuid {constraint: primary_key}
+  username: text {constraint: unique}
+  password_hash: text
+  totp_secret: text
+}
+
+devices: {
+  shape: sql_table
+  id: uuid {constraint: primary_key}
+  user_id: uuid {constraint: foreign_key}
+  refresh_hash: text
+  push_token: text
+  revoked_at: timestamptz
+}
+
+books: {
+  shape: sql_table
+  id: uuid {constraint: primary_key}
+  status: text
+  source_sha: text {constraint: unique}
+  title: text
+  authors: "text[]"
+  language: text
+  spoken_title: text
+  metadata_extracted: jsonb
+}
+
+chapters: {
+  shape: sql_table
+  id: uuid {constraint: primary_key}
+  book_id: uuid {constraint: foreign_key}
+  idx: int
+  title: text
+  group_title: text
+  source_href: text
+}
+
+segments: {
+  shape: sql_table
+  id: bigserial {constraint: primary_key}
+  chapter_id: uuid {constraint: foreign_key}
+  idx: int
+  para_idx: int
+  kind: text
+  text_tts: text
+  text_hash: text
+  pause_after_ms: int
+}
+
+lexicon: {
+  shape: sql_table
+  id: bigserial {constraint: primary_key}
+  book_id: uuid {constraint: foreign_key}
+  term: text
+  spoken: text
+}
+
+voices: {
+  shape: sql_table
+  id: uuid {constraint: primary_key}
+  kind: text
+  engine: text
+  ref_audio_key: text
+  params: jsonb
+}
+
+renders: {
+  shape: sql_table
+  id: uuid {constraint: primary_key}
+  book_id: uuid {constraint: foreign_key}
+  voice_id: uuid {constraint: foreign_key}
+  engine_version: text
+  is_default: boolean
+  paused: boolean
+}
+
+chapter_audio: {
+  shape: sql_table
+  render_id: uuid {constraint: [primary_key; foreign_key]}
+  chapter_id: uuid {constraint: [primary_key; foreign_key]}
+  status: text
+  done_chars: int
+  total_chars: int
+  audio_key: text
+  chapter_key: text
+}
+
+jobs: {
+  shape: sql_table
+  id: bigserial {constraint: primary_key}
+  kind: text
+  render_id: uuid {constraint: foreign_key}
+  priority: int
+  status: text
+  attempts: int
+  heartbeat_at: timestamptz
+}
+
+engine_stats: {
+  shape: sql_table
+  engine: text {constraint: primary_key}
+  voice_key: text {constraint: primary_key}
+  chars_per_sec: real
+}
+
+playback_progress: {
+  shape: sql_table
+  book_id: uuid {constraint: [primary_key; foreign_key]}
+  render_id: uuid {constraint: foreign_key}
+  chapter_id: uuid {constraint: foreign_key}
+  position_ms: int
+  updated_at: timestamptz
+}
+
+bookmarks: {
+  shape: sql_table
+  id: uuid {constraint: primary_key}
+  chapter_id: uuid {constraint: foreign_key}
+  position_ms: int
+  note: text
+}
+
+devices.user_id -> users.id
+chapters.book_id -> books.id
+segments.chapter_id -> chapters.id
+lexicon.book_id -> books.id
+renders.book_id -> books.id
+renders.voice_id -> voices.id
+chapter_audio.render_id -> renders.id
+chapter_audio.chapter_id -> chapters.id
+jobs.render_id -> renders.id
+playback_progress.book_id -> books.id
+playback_progress.render_id -> renders.id
+playback_progress.chapter_id -> chapters.id
+bookmarks.chapter_id -> chapters.id

@@ -1,0 +1,59 @@
+title: "5. State machines: book, chapter audio, job" {
+  shape: text
+  near: top-center
+  style: {font-size: 28; bold: true}
+}
+
+direction: right
+
+book: books.status {
+  direction: down
+  uploading
+  uploaded
+  review
+  ready
+  failed {style.fill: "#fee2e2"}
+
+  removed: "(delete record\nand partial object)" {style.fill: "#e2e8f0"}
+  uploading -> uploaded: valid /uploaded
+  uploading -> removed: after 24 hours
+  uploading -> failed: wrong size or sha256
+  uploaded -> review: parse_book done
+  review -> ready: POST /confirm
+  uploaded -> failed: parse failed 3 times
+}
+
+chapter: chapter_audio.status {
+  direction: down
+  pending
+  synthesizing
+  assembling
+  done {style.fill: "#dcfce7"}
+  stale
+  failed {style.fill: "#fee2e2"}
+
+  pending -> synthesizing: dispatcher claim
+  synthesizing -> assembling: synth done
+  assembling -> done: m4a uploaded\n→ chapter_ready
+  done -> stale: text, lexicon or language edited
+  stale -> synthesizing: re-run (priority 500+)
+  synthesizing -> failed: failed 3 times
+  assembling -> failed: failed 3 times
+  failed -> pending: retry
+}
+
+job: jobs.status {
+  direction: down
+  queued
+  running
+  done {style.fill: "#dcfce7"}
+  failed {style.fill: "#fee2e2"}
+  cancelled
+
+  queued -> running: claim (SKIP LOCKED)
+  running -> done
+  running -> queued: error: backoff\nor heartbeat lost for 2 min\nor yield to higher priority
+  running -> failed: attempts = 3
+  queued -> cancelled: cancel
+  failed -> queued: retry
+}

@@ -1,0 +1,42 @@
+title: "8. Authentication: login, rotating refresh tokens, revocation" {
+  shape: text
+  near: top-center
+  style: {font-size: 28; bold: true}
+}
+
+flow: "" {
+  shape: sequence_diagram
+
+  app: App
+  store: Secure storage\n(Keychain / Keystore)
+  api: API
+  pg: Postgres
+
+  login: "Login" {
+    app -> api: POST /auth/login (username, password, TOTP?)
+    api -> api: rate limit 5 attempts / 15 min / IP\nverify argon2id
+    api -> pg: INSERT devices (refresh_hash)
+    api -> app: access JWT (15 min)\n+ refresh token (30 days)
+    app -> store: store tokens
+    app -> api: "PUT /devices/{id}/push-token"
+  }
+
+  use: "API calls" {
+    app -> api: "Authorization: Bearer <access>"
+    api -> app: 401 when access token expires
+  }
+
+  refresh: "Refresh (rotation)" {
+    app -> api: POST /auth/refresh (refresh token)
+    api -> pg: hash matches current refresh_hash?
+    pg -> api: match
+    api -> pg: UPDATE devices: new refresh_hash
+    api -> app: new token pair
+  }
+
+  reuse: "Reuse of an old token detected" {
+    app -> api: POST /auth/refresh (old token)
+    api -> pg: no match → revoked_at = now()
+    api -> app: 401, force re-login
+  }
+}
