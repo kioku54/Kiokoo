@@ -10,6 +10,23 @@ x-minio-image: &minio-image
   # Upstream stopped publishing minio/minio and minio/mc images; this mirror bundles `mc`.
   image: ghcr.io/coollabsio/minio:RELEASE.2025-10-15T17-29-55Z
 
+# Shared by every service built from the backend image (api, worker, dispatcher, migrate).
+x-backend: &backend
+  build:
+    context: ../backend
+  environment:
+    ENVIRONMENT: dev
+    DATABASE_URL: postgresql+psycopg://${POSTGRES_USER:-audiobook}:${POSTGRES_PASSWORD:-audiobook}@postgres:5432/${POSTGRES_DB:-audiobook}
+    S3_INTERNAL_ENDPOINT: http://minio:9000
+    # Presigned URLs must be fetchable by the client, so sign for the host-visible address.
+    S3_PUBLIC_ENDPOINT: ${S3_PUBLIC_ENDPOINT:-http://localhost:9000}
+    S3_ACCESS_KEY: ${MINIO_ROOT_USER:-minioadmin}
+    S3_SECRET_KEY: ${MINIO_ROOT_PASSWORD:-minioadmin}
+    S3_BUCKET: ${S3_BUCKET:-audiobook}
+    JWT_SECRET: ${JWT_SECRET:-dev-insecure-change-me}
+  volumes:
+    - ../backend:/app
+
 services:
   postgres:
     image: postgres:17
@@ -63,32 +80,43 @@ services:
         mc ilm rule ls "local/$${S3_BUCKET}"
     restart: "no"
 
-  api:
-    build:
-      context: ../backend
-    command:
-      ["uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8000", "--reload", "--reload-dir", "app"]
-    environment:
-      ENVIRONMENT: dev
-      DATABASE_URL: postgresql+psycopg://${POSTGRES_USER:-audiobook}:${POSTGRES_PASSWORD:-audiobook}@postgres:5432/${POSTGRES_DB:-audiobook}
-      S3_INTERNAL_ENDPOINT: http://minio:9000
-      # Presigned URLs must be fetchable by the client, so sign for the host-visible address.
-      S3_PUBLIC_ENDPOINT: ${S3_PUBLIC_ENDPOINT:-http://localhost:9000}
-      S3_ACCESS_KEY: ${MINIO_ROOT_USER:-minioadmin}
-      S3_SECRET_KEY: ${MINIO_ROOT_PASSWORD:-minioadmin}
-      S3_BUCKET: ${S3_BUCKET:-audiobook}
-      JWT_SECRET: ${JWT_SECRET:-dev-insecure-change-me}
-    volumes:
-      - ../backend:/app
-    ports:
-      - "8000:8000" # dev only
+  # One-shot: apply migrations before anything that talks to the database starts.
+  migrate:
+    <<: *backend
+    command: ["alembic", "upgrade", "head"]
     depends_on:
       postgres:
         condition: service_healthy
+    restart: "no"
+
+  api:
+    <<: *backend
+    command:
+      ["uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8000", "--reload", "--reload-dir", "app"]
+    ports:
+      - "8000:8000" # dev only
+    depends_on: &backend-deps
+      migrate:
+        condition: service_completed_successfully
       minio-init:
         condition: service_completed_successfully
 
-  # worker / dispatcher (same image, different command) are added with the job runtime (M1.3).
+  # worker-cpu: parse, assemble, push, delete_objects + reaper/scheduler (no autoreload:
+  # restart the service after code changes).
+  worker:
+    <<: *backend
+    command: ["python", "-m", "app.jobs.worker", "--role", "worker", "--concurrency", "2"]
+    depends_on: *backend-deps
+    restart: unless-stopped
+    stop_grace_period: 40s # > WORKER_SHUTDOWN_GRACE_S
+
+  # Dispatcher: claims synth_chapter / voice_preview and drives the TTS endpoint.
+  dispatcher:
+    <<: *backend
+    command: ["python", "-m", "app.jobs.worker", "--role", "dispatcher"]
+    depends_on: *backend-deps
+    restart: unless-stopped
+    stop_grace_period: 40s
 
 volumes:
   pgdata:

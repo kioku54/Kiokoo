@@ -51,6 +51,24 @@ class Settings(BaseSettings):
     tts_endpoint_api_key: SecretStr | None = None
     tts_request_timeout_s: float = 600.0
 
+    # --- Job queue and worker runtime (architecture §7, M1.3) ---------------------------
+    job_max_attempts: int = 3
+    job_backoff_base_s: float = 30.0  # retry n waits base * 2**(n-1)
+    job_heartbeat_interval_s: float = 30.0
+    job_stale_after_s: float = 120.0  # reaper requeues running jobs without a heartbeat
+    worker_idle_poll_min_s: float = 0.5
+    worker_idle_poll_max_s: float = 5.0
+    worker_shutdown_grace_s: float = 30.0  # then in-flight handlers are cancelled
+    worker_metrics_port: int = 9100  # 0 disables the /metrics endpoint
+    # Periodic tasks (G12), run by the `worker` role under advisory locks.
+    reaper_interval_s: float = 30.0
+    upload_cleanup_interval_s: float = 3600.0
+    upload_abandon_after_s: float = 24 * 3600.0
+    orphan_sweep_interval_s: float = 7 * 24 * 3600.0
+    orphan_sweep_min_age_s: float = 24 * 3600.0  # never touch objects younger than this
+    orphan_sweep_dry_run: bool = True  # log only, until the sweep is trusted
+    queue_metrics_interval_s: float = 15.0
+
 
 @lru_cache
 def get_settings() -> Settings:
