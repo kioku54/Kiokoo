@@ -74,6 +74,7 @@ testpaths = ["tests"]
 markers = [
     "integration: needs Docker (testcontainers); skipped when Docker is unavailable",
     "corpus: real-world EPUB corpus (downloaded books); deselected unless `-m corpus`",
+    "security: security regression tests (hostile inputs, auth abuse); part of the default run",
 ]
 
 [tool.coverage.run]

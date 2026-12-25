@@ -9,6 +9,7 @@ from lxml import etree
 from PIL import Image, ImageOps, UnidentifiedImageError
 
 from app.ingest.html_text import html_to_plain_text, normalize_text, parse_html
+from app.ingest.limits import COVER_MAX_PIXELS
 from app.ingest.model import BookMetadata, Cover
 from app.ingest.package import (
     EpubPackage,
@@ -21,6 +22,9 @@ from app.ingest.package import (
 
 COVER_MAX_SIDE = 1200
 COVER_JPEG_QUALITY = 85
+# Image formats accepted for covers (EPUB core media types plus WebP). Pillow would otherwise
+# try every decoder it ships (TIFF, PSD, ICNS, ...), each one extra attack surface.
+COVER_FORMATS = ("JPEG", "PNG", "GIF", "WEBP")
 UNTITLED = "Untitled"
 
 _YEAR_RE = re.compile(r"(?<!\d)(\d{4})(?!\d)")
@@ -287,8 +291,14 @@ def _image_in_page(package: EpubPackage, item: ManifestItem) -> str | None:
 def process_cover(data: bytes) -> Cover | None:
     """Re-encode a cover image as RGB JPEG with the longest side ≤ COVER_MAX_SIDE."""
     try:
-        with Image.open(io.BytesIO(data)) as opened:
+        with Image.open(io.BytesIO(data), formats=COVER_FORMATS) as opened:
             opened.draft("RGB", (COVER_MAX_SIDE, COVER_MAX_SIDE))
+            # Decompression bombs: Pillow only refuses above 2x MAX_IMAGE_PIXELS (~179 MP) and
+            # merely warns below that; a 20 KB PNG can decode to ~170 MP (~700 MB as RGBA).
+            # draft() has already shrunk large JPEGs, so this only rejects absurd images.
+            width, height = opened.size
+            if width * height > COVER_MAX_PIXELS:
+                return None
             img = ImageOps.exif_transpose(opened)
             if img.mode in ("RGBA", "LA", "PA") or (img.mode == "P" and "transparency" in img.info):
                 rgba = img.convert("RGBA")

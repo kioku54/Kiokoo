@@ -12,6 +12,7 @@ so a chapter can start in the middle of a file (several chapters per file separa
 
 import re
 import unicodedata
+from collections.abc import Iterator
 from dataclasses import dataclass, field
 from html.entities import name2codepoint
 
@@ -22,10 +23,12 @@ from bs4.element import (
     Declaration,
     Doctype,
     NavigableString,
+    PageElement,
     ProcessingInstruction,
 )
 from lxml import etree
 
+from app.ingest.limits import check_markup
 from app.ingest.model import Block, BlockKind
 
 HEADING_TAGS = frozenset({"h1", "h2", "h3", "h4", "h5", "h6"})
@@ -105,8 +108,12 @@ _NOTE_BODY_TYPES = frozenset({"footnote", "endnote", "rearnote", "note"})
 _NOTEREF_TYPES = frozenset({"noteref", "doc-noteref", "backlink", "doc-backlink"})
 
 _WS_RE = re.compile(r"\s+")
+# Soft hyphen, zero-width characters, BOM, invisible bidi controls (LRM/RLM, embeddings,
+# isolates) and C0/DEL control characters (Postgres text cannot store NUL; the others are
+# meaningless for speech).
 _INVISIBLE_RE = re.compile(
-    "[\u00ad\u200b\u200c\u200d\u2060\ufeff\u200e\u200f\u202a-\u202e\u2066-\u2069]"
+    "[\u00ad\u200b\u200c\u200d\u2060\ufeff\u200e\u200f\u202a-\u202e\u2066-\u2069"
+    "\x00-\x08\x0e-\x1f\x7f]"
 )
 # Text of a footnote reference link: "[1]", "(12)", "[*]", "1", "*", "†", "[a]".
 _NOTE_LINK_RE = re.compile(
@@ -147,6 +154,7 @@ def parse_html(data: bytes | str) -> BeautifulSoup:
     `<a id="c2"/>` stay empty; otherwise fall back to the lenient HTML parser.
     """
     raw = data.encode("utf-8") if isinstance(data, str) else data
+    check_markup(raw)
     if not raw.startswith((b"\xff\xfe", b"\xfe\xff")):
         raw = _ENTITY_RE.sub(_numeric_entity, raw)
     try:
@@ -198,6 +206,7 @@ def html_to_plain_text(html: str) -> str:
     """Strip HTML (e.g. `dc:description`), keeping paragraphs separated by blank lines."""
     if "<" not in html:
         return normalize_text(html)
+    check_markup(html.encode("utf-8"))
     soup = BeautifulSoup(html, "lxml")
     blocks = extract_document(soup).blocks
     return "\n\n".join(block.text for block in blocks)
@@ -235,9 +244,23 @@ class _Extractor:
         self.anchors[anchor_id] = len(self.blocks)
 
     def walk(self, node: Tag) -> None:
-        for child in node.children:
+        """Depth-first walk with an explicit stack: deeply nested markup (a hostile EPUB can
+        nest thousands of elements) must not hit Python's recursion limit."""
+        stack: list[tuple[Iterator[PageElement], tuple[bool, bool] | None]] = [
+            (iter(node.children), None)
+        ]
+        while stack:
+            children, opened = stack[-1]
+            child = next(children, None)
+            if child is None:
+                stack.pop()
+                if opened is not None:
+                    self._leave(*opened)
+                continue
             if isinstance(child, Tag):
-                self.visit(child)
+                entered = self._enter(child)
+                if entered is not None:
+                    stack.append((iter(child.children), entered))
             elif isinstance(child, NavigableString):
                 if isinstance(child, (Comment, Declaration, Doctype, ProcessingInstruction)):
                     continue
@@ -245,7 +268,9 @@ class _Extractor:
                     continue
                 self.add_text(str(child))
 
-    def visit(self, tag: Tag) -> None:
+    def _enter(self, tag: Tag) -> tuple[bool, bool] | None:
+        """Start of an element. Returns (is_heading, is_block) when its children must be
+        walked, None when the element is skipped or empty by nature (``<br>``)."""
         name = (tag.name or "").lower().split(":")[-1]
         if (
             name in SKIP_TAGS
@@ -255,18 +280,20 @@ class _Extractor:
             or _is_number_marker(tag, name)
         ):
             self._mark_skipped(tag)
-            return
+            return None
         is_block = name in BLOCK_TAGS
         if is_block:
             self.flush()
         self._mark_tag(tag, name)
         if name == "br":
             self.flush()
-            return
+            return None
         is_heading = name in HEADING_TAGS
         if is_heading:
             self._heading_depth += 1
-        self.walk(tag)
+        return is_heading, is_block
+
+    def _leave(self, is_heading: bool, is_block: bool) -> None:
         if is_heading:
             self._heading_depth -= 1
         if is_block:
