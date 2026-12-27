@@ -9,7 +9,7 @@ import httpx
 import pytest
 from fastapi import FastAPI
 from PIL import Image
-from sqlalchemy import select, update
+from sqlalchemy import func, select, update
 
 from app.core.config import Settings, get_settings
 from app.core.db import session_scope
@@ -222,6 +222,18 @@ async def test_get_book_details(
     assert [c["idx"] for c in body["chapters"]] == [0, 1, 2]
     assert all(c["status"] is None for c in body["chapters"])
     assert body["renders"] == [] and body["default_render_id"] is None
+    # Cost shown before confirming: characters sent to TTS x credits per char of the engine.
+    async with db_sessionmaker() as s:
+        tts_chars = await s.scalar(
+            select(func.sum(func.length(Segment.text_tts)))
+            .join(Chapter, Chapter.id == Segment.chapter_id)
+            .where(Chapter.book_id == book_id)
+        )
+    assert tts_chars and body["tts_chars"] == tts_chars
+    assert body["estimated_tts_credits"] == {
+        "elevenlabs": round(tts_chars * 0.4, 1),
+        "fake": 0.0,
+    }
 
     assert_error(await client.get(f"/books/{uuid.uuid4()}"), 404, "not_found")
 

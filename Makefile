@@ -1,7 +1,7 @@
 COMPOSE := docker compose -f deploy/docker-compose.dev.yml
 BACKEND := cd backend &&
 
-.PHONY: dev down test test-unit test-corpus test-system test-perf coverage lint fmt migrate
+.PHONY: dev down test test-unit test-corpus test-system test-perf test-live coverage lint fmt migrate
 
 dev: ## Start the local stack (postgres, minio, api with reload)
 	$(COMPOSE) up --build
@@ -29,6 +29,9 @@ test-system: ## Black-box system + resilience tests on the Compose stack (PYTEST
 
 test-perf: ## Performance and load tests (Docker; ~10 min); results in bench/backend/results/
 	$(BACKEND) KIOKU_PERF=1 uv run pytest tests/perf -m perf -s
+
+test-live: ## One real ElevenLabs request (~25 credits; key from ELEVENLABS_API_KEY or backend/.env)
+	$(BACKEND) uv run pytest -m live tests/live -q
 
 lint: ## Lint, format check, type check
 	$(BACKEND) uv run ruff check . && uv run ruff format --check . && uv run pyright

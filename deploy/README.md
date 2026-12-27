@@ -10,7 +10,8 @@ Internet ──443/80──► caddy ──app──► api ──────�
                        │                       ├─data─► postgres
                        └────app──► minio ◄─────┤
                                    ▲           ├─ worker      ──egress──► FCM
-                                   │           ├─ dispatcher  ──egress──► serverless TTS endpoint
+                                   │           ├─ dispatcher  ──egress──► ElevenLabs API (default TTS)
+                                   │           │                  └─────► serverless TTS endpoint (optional)
              serverless GPU ───────┘ (presigned URLs via media.)
                                                └─ backup      ──egress──► off-site S3 bucket
 127.0.0.1 only: grafana :3000, prometheus :9090  (SSH tunnel)
@@ -93,8 +94,18 @@ cd /opt/kioku/deploy
 git checkout <release-tag>
 cp .env.example .env && chmod 600 .env && $EDITOR .env    # KIOKU_DOMAIN, ACME_EMAIL, TTS_*, AGE_RECIPIENTS, OFFSITE_*
 scripts/gen-secrets.sh
-# then supply: secrets/fcm_service_account, secrets/tts_endpoint_api_key, secrets/offsite_s3_secret_key
+# then supply: secrets/elevenlabs_api_key, secrets/fcm_service_account, secrets/offsite_s3_secret_key
+#   (and secrets/tts_endpoint_api_key only if you run a GPU engine; leave it empty otherwise)
 ```
+
+TTS: ElevenLabs is the default engine (model `eleven_v4`, voice "Nhật Phong"). The dispatcher
+calls its API in process (`TTS_INPROCESS_ENGINES`, default `["elevenlabs"]`); no GPU endpoint is
+needed. **Book text is sent to ElevenLabs.** A book costs about 0.4 credit per character of text
+(the book screen shows `estimated_tts_credits` before you confirm); the Starter plan has 40k
+credits a month and 3 concurrent requests (`ELEVENLABS_MAX_CONCURRENCY`). When the credits run
+out or the key is wrong, renders stop with `quota_exceeded` / `auth_failed` (Processing screen,
+`render_failed` event); top up or fix the key, then retry the failed chapters. Credits used:
+Prometheus counter `kioku_tts_credits_total`.
 
 On your laptop: `age-keygen -o kioku-backup.key`; put the `age1…` public key in
 `AGE_RECIPIENTS`, store the private key in your password manager (never on the server). Also
@@ -117,7 +128,9 @@ Order is enforced by `depends_on`: postgres → `migrate` (alembic upgrade head)
 docker compose run --rm --no-deps api python -m app.cli create-user --username <you> --totp
 # prints the TOTP secret once: add it to your authenticator app
 
-docker compose run --rm --no-deps api python -m app.cli seed-voices   # default preset voice
+# default preset voice: "Nhật Phong" (ElevenLabs) when secrets/elevenlabs_api_key is set, else
+# the fake engine. Runs in the dispatcher image, the only service that has the ElevenLabs key.
+docker compose run --rm --no-deps dispatcher python -m app.cli seed-voices
 
 scripts/smoke-test.sh                     # through Caddy from the VM itself
 docker compose exec backup backup.sh all  # first backup now, not at 02:30
@@ -218,7 +231,7 @@ it (`--force-recreate`), a restart is not enough.
 | `grafana_admin_password` | only read on the first start: `docker compose exec grafana grafana cli admin reset-admin-password '<new>'` and update the file | — |
 | age key pair | new key pair; `AGE_RECIPIENTS="<old> <new>"` during the transition, then only the new one; `docker compose up -d backup` | old dumps still need the old private key |
 | `backup_media_password` | only if compromised: new value + new `OFFSITE_PREFIX` (full re-upload), delete the old prefix later | — |
-| `fcm_service_account`, `tts_endpoint_api_key`, `offsite_s3_secret_key` | replace the file; `docker compose up -d --force-recreate worker` / `dispatcher` / `backup` | — |
+| `fcm_service_account`, `tts_endpoint_api_key`, `elevenlabs_api_key`, `offsite_s3_secret_key` | replace the file; `docker compose up -d --force-recreate worker` / `dispatcher` / `backup` | — |
 
 ## Hardening checklist (architecture Part II §7)
 

@@ -72,11 +72,31 @@ class Settings(BaseSettings):
     #   local:     tts-endpoint/server_local.py, url like http://localhost:8100
     #   runpod:    url https://api.runpod.ai/v2/<endpoint_id>, api key = RunPod API key
     #   modal:     url of the Modal web endpoint, api key = bearer token checked by the app
-    #   inprocess: run the handler inside this process with the fake engine (tests, dev)
+    #   inprocess: run the handler inside this process (fake engine in tests/dev; every engine)
     tts_endpoint_kind: Literal["local", "runpod", "modal", "inprocess"] = "local"
     tts_endpoint_url: str = "http://localhost:8100"
     tts_endpoint_api_key: SecretStr | None = None
     tts_request_timeout_s: float = 600.0
+    # Engines that always run inside the dispatcher process, whatever tts_endpoint_kind says:
+    # hosted APIs need no GPU endpoint (see app.dispatch.client.RoutingClient).
+    tts_inprocess_engines: list[str] = Field(default_factory=lambda: ["elevenlabs"])
+    # Provider credits billed per character of text_tts, for the estimate shown before a book
+    # is confirmed. Engines not listed cost nothing (self-hosted).
+    tts_credits_per_char: dict[str, float] = Field(default_factory=lambda: {"elevenlabs": 0.4})
+
+    # --- ElevenLabs (app.tts.elevenlabs) -----------------------------------------------------
+    # API key from ELEVENLABS_API_KEY or the secret file /run/secrets/elevenlabs_api_key;
+    # unset or empty = not configured (renders with an ElevenLabs voice fail with auth_failed).
+    elevenlabs_api_key: SecretStr | None = None
+    elevenlabs_base_url: str = "https://api.elevenlabs.io"
+    # Parallel requests per dispatcher process; the Starter plan allows 3 at a time.
+    elevenlabs_max_concurrency: int = Field(default=3, ge=1)
+    elevenlabs_timeout_s: float = 120.0  # one request (~12 s for 576 chars on eleven_v4)
+    # Attempts per text on 429/5xx/network errors (Retry-After honoured, capped below).
+    elevenlabs_max_attempts: int = Field(default=5, ge=1)
+    elevenlabs_max_retry_wait_s: float = 30.0
+    # Recently rendered audio kept in memory so a retried batch never pays twice for a text.
+    elevenlabs_cache_mb: int = Field(default=64, ge=0)
 
     # --- Job queue and worker runtime (architecture §7, M1.3) ---------------------------
     job_max_attempts: int = 3
@@ -121,7 +141,9 @@ class Settings(BaseSettings):
     tts_backoff_max_s: float = 60.0
     tts_unavailable_max_wait_s: float = 600.0
     # Engine version pinned for new renders and voice previews (the VM never loads engines).
-    tts_engine_versions: dict[str, str] = Field(default_factory=lambda: {"fake": "1"})
+    tts_engine_versions: dict[str, str] = Field(
+        default_factory=lambda: {"fake": "1", "elevenlabs": "1"}
+    )
     voice_preview_text: str = (
         "Xin chào, đây là giọng đọc mẫu. Chúc bạn có những giờ phút nghe sách thật thú vị."
     )
@@ -154,7 +176,7 @@ class Settings(BaseSettings):
     # no event (prioritize, pause/resume, cancel from the Processing actions).
     eta_poll_interval_s: float = 15.0
 
-    @field_validator("tts_endpoint_api_key", mode="before")
+    @field_validator("tts_endpoint_api_key", "elevenlabs_api_key", mode="before")
     @classmethod
     def _empty_optional_secret_is_none(cls, value: object) -> object:
         """An empty placeholder secret file means "not configured", not an empty key."""

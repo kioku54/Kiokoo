@@ -77,6 +77,7 @@ markers = [
     "security: security regression tests (hostile inputs, auth abuse); part of the default run",
     "system: black-box tests on the Compose stack; only collected by `make test-system`",
     "perf: performance/load tests (tests/perf), only collected with KIOKU_PERF=1 (make test-perf)",
+    "live: calls real paid APIs (ElevenLabs, costs credits); deselected unless `-m live` (make test-live)",
 ]
 
 [tool.coverage.run]

@@ -44,6 +44,12 @@ class ProcessingBook(BaseModel):
     waiting_for_gpu: bool = Field(description="Show 'waiting for a render machine', not an ETA")
     failed_reason: str | None
     failed_chapters: int
+    render_error: str | None = Field(
+        default=None,
+        description="Why chapters failed to render: quota_exceeded (TTS credits used up), "
+        "auth_failed (TTS API key missing/invalid), engine_unavailable, voice_unavailable, ... "
+        "Retry the failed chapters once fixed.",
+    )
     has_failed_segments: bool = Field(description="Some segments were replaced by silence")
     created_at: datetime
 

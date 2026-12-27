@@ -38,6 +38,7 @@ from app.processing.schemas import (
     ProcessingDetail,
     ProcessingList,
 )
+from app.tts.protocol import SYNTHESIS_FAILED, leading_error_code
 
 # Same text as the parse_book handler shows for transient failures.
 GENERIC_FAILED_REASON = "The book could not be processed. Please try again later."
@@ -184,6 +185,39 @@ async def _renders_with_failed_segments(
     return set(rows)
 
 
+async def _render_errors(
+    session: AsyncSession, render_ids: Sequence[uuid.UUID]
+) -> dict[uuid.UUID, str]:
+    """render_id -> error code of its newest failed ``synth_chapter`` job whose chapter is
+    still ``failed`` (e.g. ``quota_exceeded``; ``synthesis_failed`` when the job's error has no
+    known code). A chapter retried since then no longer counts."""
+    if not render_ids:
+        return {}
+    rows = await session.execute(
+        select(Job.render_id, Job.last_error)
+        .join(
+            ChapterAudio,
+            and_(
+                ChapterAudio.render_id == Job.render_id,
+                ChapterAudio.chapter_id == Job.chapter_id,
+            ),
+        )
+        .where(
+            Job.render_id.in_(list(render_ids)),
+            Job.kind == JobKind.SYNTH_CHAPTER,
+            Job.status == JobStatus.FAILED,
+            ChapterAudio.status == _CA.FAILED,
+        )
+        .order_by(Job.render_id, Job.id.desc())
+        .ext(distinct_on(Job.render_id))
+    )
+    return {
+        render_id: leading_error_code(error) or SYNTHESIS_FAILED
+        for render_id, error in rows
+        if render_id is not None
+    }
+
+
 async def _parse_failures(
     session: AsyncSession, book_ids: Sequence[uuid.UUID]
 ) -> dict[str, str | None]:
@@ -247,6 +281,7 @@ class _Context:
     accuracy: EtaRange
     stats: dict[uuid.UUID, RenderStats]
     failed_segments: set[uuid.UUID]
+    render_errors: dict[uuid.UUID, str]
     parse_errors: dict[str, str | None]
     positions: dict[uuid.UUID, int]
     covered: dict[uuid.UUID, int]  # chapters with an ETA, by render
@@ -270,6 +305,7 @@ async def _context(
         failed_segments=await _renders_with_failed_segments(
             session, render_ids, settings.tts_segment_max_attempts
         ),
+        render_errors=await _render_errors(session, render_ids),
         parse_errors=await _parse_failures(
             session, [b.id for b, _ in rows if b.status is BookStatus.FAILED]
         ),
@@ -345,6 +381,7 @@ def _book(ctx: _Context, book: Book, render: Render | None) -> ProcessingBook:
         and not cancelled,
         failed_reason=_failed_reason(ctx.parse_errors.get(str(book.id))) if failed else None,
         failed_chapters=stats.failed if stats else 0,
+        render_error=ctx.render_errors.get(render.id) if render is not None else None,
         has_failed_segments=render is not None and render.id in ctx.failed_segments,
         created_at=book.created_at,
     )

@@ -10,7 +10,7 @@ from app.core.config import Settings
 from app.core.storage import Storage
 from app.jobs import priority
 from app.models import JobKind, Voice
-from app.voices.service import DEFAULT_PRESET_NAME, current_preview_key
+from app.voices.service import DEFAULT_PRESET_NAME, ELEVENLABS_PRESET_NAME, current_preview_key
 
 from .conftest import assert_error
 from .helpers import SM, jobs
@@ -64,7 +64,22 @@ async def test_preview(
 
 
 async def test_seed_voices(db_sessionmaker: SM, client: httpx.AsyncClient):
+    # No ElevenLabs key in the test run (tests/conftest.py): the fake-engine preset.
     assert await seed_voices(db_sessionmaker) is True
     assert await seed_voices(db_sessionmaker) is False
-    names = [v["name"] for v in (await client.get("/voices")).json()]
-    assert names == [DEFAULT_PRESET_NAME]
+    voices = (await client.get("/voices")).json()
+    assert [(v["name"], v["engine"]) for v in voices] == [(DEFAULT_PRESET_NAME, "fake")]
+
+
+async def test_seed_voices_with_elevenlabs_key(db_sessionmaker: SM, client: httpx.AsyncClient):
+    settings = Settings(_env_file=None, elevenlabs_api_key="sk_test")  # pyright: ignore[reportCallIssue]
+    assert await seed_voices(db_sessionmaker, settings) is True
+    assert await seed_voices(db_sessionmaker, settings) is False
+    [voice] = (await client.get("/voices")).json()
+    assert voice["name"] == ELEVENLABS_PRESET_NAME == "Nhật Phong"
+    assert voice["engine"] == "elevenlabs"
+    assert voice["params"] == {
+        "voice_id": "6adFm46eyy74snVn6YrT",
+        "model_id": "eleven_v4",
+        "seed": 42,
+    }

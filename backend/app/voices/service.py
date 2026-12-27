@@ -17,7 +17,15 @@ from app.render import service as renders
 from app.render.plan import voice_preview_key
 from app.tts import keys
 
-DEFAULT_PRESET_NAME = "Giọng mặc định (fake)"
+DEFAULT_PRESET_NAME = "Giọng mặc định (fake)"  # dev/tests: no ElevenLabs key configured
+# The default voice when ElevenLabs is configured: "Nhật Phong", a male Vietnamese voice of the
+# ElevenLabs shared library, usable by id without adding it to the account's voices.
+ELEVENLABS_PRESET_NAME = "Nhật Phong"
+ELEVENLABS_PRESET_PARAMS: dict[str, Any] = {
+    "voice_id": "6adFm46eyy74snVn6YrT",
+    "model_id": "eleven_v4",
+    "seed": 42,
+}
 
 
 def current_preview_key(settings: Settings, voice: Voice) -> str:
@@ -84,12 +92,22 @@ async def preview_url(
     return PreviewUrl(storage.presign_get(key, ttl), datetime.now(UTC) + timedelta(seconds=ttl))
 
 
-async def seed_default_voice(session: AsyncSession) -> Voice | None:
-    """Dev helper: create the fake-engine preset if it does not exist. Returns it if created."""
-    exists = await session.scalar(select(Voice.id).where(Voice.name == DEFAULT_PRESET_NAME))
+def default_preset(settings: Settings) -> tuple[str, str, dict[str, Any]]:
+    """(name, engine, params) of the preset ``seed-voices`` creates: "Nhật Phong" on ElevenLabs
+    when an API key is configured, otherwise the fake-engine voice (dev, tests)."""
+    if settings.elevenlabs_api_key is not None:
+        return ELEVENLABS_PRESET_NAME, "elevenlabs", dict(ELEVENLABS_PRESET_PARAMS)
+    return DEFAULT_PRESET_NAME, "fake", {}
+
+
+async def seed_default_voice(session: AsyncSession, settings: Settings) -> Voice | None:
+    """Create the default preset (see :func:`default_preset`) if no voice has its name.
+    Returns it if created."""
+    name, engine, params = default_preset(settings)
+    exists = await session.scalar(select(Voice.id).where(Voice.name == name))
     if exists is not None:
         return None
-    voice = Voice(name=DEFAULT_PRESET_NAME, kind=VoiceKind.PRESET, engine="fake", params={})
+    voice = Voice(name=name, kind=VoiceKind.PRESET, engine=engine, params=params)
     session.add(voice)
     await session.flush()
     return voice

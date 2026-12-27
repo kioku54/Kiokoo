@@ -22,7 +22,9 @@ diagram 07, stage 5 of diagram 03).
 Endpoint errors: ``EndpointUnavailable``/``EndpointTimeout`` are retried inside the job with
 exponential backoff (``tts_backoff_min_s`` -> ``tts_backoff_max_s``) while the
 ``dispatcher.status`` setting says ``waiting_for_gpu``; after ``tts_unavailable_max_wait_s``
-the attempt fails normally (job retry with backoff). ``EndpointRejected`` fails the job.
+the attempt fails normally (job retry with backoff). ``EndpointRejected`` fails the job (e.g.
+``quota_exceeded`` / ``auth_failed`` from ElevenLabs: never silence); its code leads the job's
+``last_error``, and the ``synth_chapter`` final-failure hook emits ``render_failed``.
 
 ``settings`` rows written here (read by the API, M1.9, and the ETA, M1.10):
 
@@ -157,7 +159,7 @@ async def call_endpoint(
         try:
             res = await client.run(build(), timeout=settings.tts_request_timeout_s)
         except EndpointRejected as exc:
-            raise PermanentJobError(f"TTS endpoint rejected the request: {exc}") from exc
+            raise rejected_error(exc) from exc
         except (EndpointUnavailable, EndpointTimeout) as exc:
             now = time.monotonic()
             if first_error_at is None:
@@ -171,8 +173,9 @@ async def call_endpoint(
             )
             log.warning("dispatcher.waiting_for_gpu", error=error, waited_s=round(waited, 1))
             if waited >= settings.tts_unavailable_max_wait_s:
+                prefix = f"{exc.code}: " if exc.code else ""
                 raise EndpointUnavailable(
-                    f"TTS endpoint unavailable for {waited:.0f}s: {exc}"
+                    f"{prefix}TTS endpoint unavailable for {waited:.0f}s: {exc}", code=exc.code
                 ) from exc
             reason = await _sleep_unless_stopped(ctx, delay)
             if reason is not None:
@@ -181,6 +184,13 @@ async def call_endpoint(
             continue
         DISPATCHER_WAITING.set(0)
         return EndpointResult(res, time.monotonic() - started)
+
+
+def rejected_error(exc: EndpointRejected) -> PermanentJobError:
+    """The job error for a rejected request. It starts with the request error code (e.g.
+    ``quota_exceeded: ...``) so :mod:`app.processing.status` can show why the render stopped."""
+    prefix = f"{exc.code}: " if exc.code else ""
+    return PermanentJobError(f"{prefix}TTS endpoint rejected the request: {exc}")
 
 
 async def _sleep_unless_stopped(ctx: JobContext, seconds: float) -> StopReason | None:

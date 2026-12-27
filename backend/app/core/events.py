@@ -42,6 +42,9 @@ class EventType(StrEnum):
     ETA = "eta"
     BOOK_DONE = "book_done"
     BOOK_FAILED = "book_failed"
+    # A chapter's synth job failed for good: {book_id, render_id, chapter_id, code, reason}; code
+    # is a request error code such as quota_exceeded / auth_failed (app.tts.protocol).
+    RENDER_FAILED = "render_failed"
 
 
 @dataclass(frozen=True)

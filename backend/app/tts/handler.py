@@ -7,7 +7,10 @@
 2. Prepare the voice once per ``voice_key`` (LRU cache), downloading the reference audio via
    its presigned GET URL when given.
 3. Synthesize all items in one engine call. If that call fails, synthesize item by item so a
-   single bad text fails only its own item.
+   single bad text fails only its own item. An ``EngineRequestError`` (quota used up, bad API
+   key, provider down) is not retried item by item: it fails the whole request with its code.
+   Engines that bill per call must make the item-by-item retry free for the texts that
+   succeeded in the failed batch (``ElevenLabsEngine`` keeps an LRU of recent audio).
 4. Anomaly check: audio whose ``duration_ms / len(text)`` falls outside the configured bounds
    (repeated or dropped words, screeching) is re-rendered once with ``seed + 1``; if it is
    still anomalous the item fails with ``anomalous_duration``.
@@ -35,7 +38,7 @@ import numpy as np
 import soundfile as sf
 
 from app.core.logging import get_logger
-from app.tts.base import Audio, TTSEngine, Voice, VoiceState
+from app.tts.base import Audio, EngineRequestError, TTSEngine, Voice, VoiceState
 from app.tts.protocol import (
     ANOMALOUS_DURATION,
     ENGINE_MISMATCH,
@@ -60,7 +63,9 @@ _RETRYABLE_STATUS = {408, 425, 429}
 @dataclass(frozen=True, slots=True)
 class HandlerConfig:
     # Anomaly bounds in milliseconds of audio per character of text. The defaults suit the
-    # fake engine (~71 ms/char); real engines get the p1/p99 bounds from the Phase 0 benchmark.
+    # fake engine (~71 ms/char) and ElevenLabs eleven_v4 on Vietnamese (~66 ms/char measured):
+    # a 3-4x margin on each side, so only real glitches (dropped or looped text) trigger the
+    # re-render, which a paid engine bills again.
     min_ms_per_char: float = 20.0
     max_ms_per_char: float = 250.0
     # Very short texts ("Ồ.") have a noisy ratio; they are not checked.
@@ -206,6 +211,8 @@ class SynthHandler:
         )
         try:
             state = self.engine.prepare_voice(voice)
+        except EngineRequestError as exc:
+            raise _request_error(exc) from exc
         except Exception as exc:
             raise SynthRequestError(
                 VOICE_UNAVAILABLE, f"prepare_voice failed: {exc}", retryable=True
@@ -229,6 +236,8 @@ class SynthHandler:
             if len(out) != len(texts):
                 raise RuntimeError(f"engine returned {len(out)} audios for {len(texts)} texts")
             results = [_check_audio(a) for a in out]
+        except EngineRequestError as exc:
+            raise _request_error(exc) from exc
         except Exception as exc:
             if len(texts) == 1:
                 results = [_Failure(str(exc))]
@@ -240,6 +249,8 @@ class SynthHandler:
     def _synthesize_one(self, text: str, voice: VoiceState) -> Audio | _Failure:
         try:
             (out,) = self.engine.synthesize([text], voice)
+        except EngineRequestError as exc:
+            raise _request_error(exc) from exc
         except Exception as exc:
             return _Failure(str(exc))
         return _check_audio(out)
@@ -290,6 +301,10 @@ def _check_audio(audio: Any) -> Audio | _Failure:
     if not np.all(np.isfinite(arr)):
         return _Failure("engine returned non-finite samples")
     return arr
+
+
+def _request_error(exc: EngineRequestError) -> SynthRequestError:
+    return SynthRequestError(exc.code, exc.message, retryable=exc.retryable)
 
 
 def _failed(item: SynthItem, error: str) -> ItemResult:

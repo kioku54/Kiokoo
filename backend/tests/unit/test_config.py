@@ -120,3 +120,46 @@ def test_docs_disabled_in_prod(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr("app.main.get_settings", lambda: prod)
     app = create_app()
     assert app.openapi_url is None and app.docs_url is None
+
+
+# --- ElevenLabs -------------------------------------------------------------------------------
+
+
+def test_elevenlabs_defaults(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.delenv("ELEVENLABS_API_KEY", raising=False)
+    s = make_settings()
+    assert s.elevenlabs_api_key is None
+    assert s.elevenlabs_base_url == "https://api.elevenlabs.io"
+    assert (s.elevenlabs_max_concurrency, s.elevenlabs_timeout_s) == (3, 120.0)
+    assert s.tts_engine_versions == {"fake": "1", "elevenlabs": "1"}
+    assert s.tts_inprocess_engines == ["elevenlabs"]
+    assert s.tts_credits_per_char == {"elevenlabs": 0.4}
+
+
+def test_elevenlabs_key_from_env(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("ELEVENLABS_API_KEY", "sk_from_env")
+    key = make_settings().elevenlabs_api_key
+    assert key is not None and key.get_secret_value() == "sk_from_env"
+    assert "sk_from_env" not in repr(make_settings())
+
+
+def test_elevenlabs_key_from_dotenv_with_spaces_around_equals(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    # The developer's backend/.env writes `ELEVENLABS_API_KEY = <value>`.
+    monkeypatch.delenv("ELEVENLABS_API_KEY", raising=False)
+    (tmp_path / ".env").write_text("FOO=1\nELEVENLABS_API_KEY = sk_dotenv_value\n")
+    key = make_settings().elevenlabs_api_key  # cwd is tmp_path (autouse fixture)
+    assert key is not None and key.get_secret_value() == "sk_dotenv_value"
+
+
+def test_elevenlabs_key_from_secret_file(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    monkeypatch.delenv("ELEVENLABS_API_KEY", raising=False)
+    secrets = tmp_path / "secrets"
+    secrets.mkdir()
+    (secrets / "elevenlabs_api_key").write_text("sk_from_file\n")
+    key = make_settings(secrets).elevenlabs_api_key
+    assert key is not None and key.get_secret_value() == "sk_from_file"
+
+    (secrets / "elevenlabs_api_key").write_text("")  # gen-secrets.sh --placeholders
+    assert make_settings(secrets).elevenlabs_api_key is None
