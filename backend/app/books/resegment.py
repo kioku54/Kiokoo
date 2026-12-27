@@ -1,8 +1,10 @@
 """Recompute a book's segments after a metadata or lexicon edit (architecture §3.2, Part II §6).
 
 Used by the API after ``PATCH /books/{id}`` changes ``language``, ``spoken_title`` or
-``authors``, and after lexicon edits. Chapters are immutable (they come from the TOC); only
-their segments are rebuilt, from the source file, with the current lexicon, intro and settings.
+``authors`` (in the request), and by the ``resegment_book`` job after lexicon edits
+(:func:`enqueue_resegment`; a global edit can touch every book, far too slow for a request).
+Chapters are immutable (they come from the TOC); only their segments are rebuilt, from the
+source file, with the current lexicon, intro and settings.
 
 A chapter's segment rows are replaced only if the new list differs. For each changed chapter
 and each render of the book, a ``done`` chapter whose ``chapter_key`` changed becomes ``stale``
@@ -21,7 +23,7 @@ from collections import defaultdict
 from collections.abc import Sequence
 from dataclasses import dataclass
 
-from sqlalchemy import delete, insert, select
+from sqlalchemy import delete, func, insert, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.books.lexicon import load_lexicon
@@ -37,7 +39,9 @@ from app.models import (
     Chapter,
     ChapterAudio,
     ChapterAudioStatus,
+    Job,
     JobKind,
+    JobStatus,
     Render,
     Segment,
 )
@@ -160,3 +164,33 @@ async def resegment_book(
 
     log.info("resegment.done", book_id=str(book_id), chapters_changed=len(changed), stale=stale)
     return ResegmentResult(chapters_changed=len(changed), chapters_stale=stale)
+
+
+async def enqueue_resegment(session: AsyncSession, book_id: uuid.UUID) -> bool:
+    """Queue a ``resegment_book`` job for ``book_id`` unless one is already queued.
+
+    A queued job reads the lexicon when it runs, so one is enough however many edits come in
+    before then. A *running* job does not count: it may have read the lexicon before this
+    edit, so a new one is queued behind it (the two serialize on the book row lock).
+    Returns True if a job was added. Runs in the caller's transaction.
+    """
+    key = f"jobs.resegment:{book_id}"
+    await session.execute(select(func.pg_advisory_xact_lock(func.hashtextextended(key, 0))))
+    existing = await session.scalar(
+        select(Job.id)
+        .where(
+            Job.kind == JobKind.RESEGMENT_BOOK,
+            Job.status == JobStatus.QUEUED,
+            Job.payload["book_id"].astext == str(book_id),
+        )
+        .limit(1)
+    )
+    if existing is not None:
+        return False
+    await queue.enqueue(
+        session,
+        JobKind.RESEGMENT_BOOK,
+        {"book_id": str(book_id)},
+        priority=priority.RESEGMENT_BOOK,
+    )
+    return True

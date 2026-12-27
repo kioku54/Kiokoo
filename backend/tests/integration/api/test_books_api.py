@@ -221,6 +221,7 @@ async def test_get_book_details(
     assert body["metadata_extracted"]["title"] == body["title"]
     assert [c["idx"] for c in body["chapters"]] == [0, 1, 2]
     assert all(c["status"] is None for c in body["chapters"])
+    assert all(c["selected"] for c in body["chapters"])  # no front/back matter here
     assert body["renders"] == [] and body["default_render_id"] is None
     # Cost shown before confirming: characters sent to TTS x credits per char of the engine.
     async with db_sessionmaker() as s:

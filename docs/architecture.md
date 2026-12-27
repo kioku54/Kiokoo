@@ -855,7 +855,7 @@ chapter_key = hash([segment_key, pause_after_ms] in order)     -> audio/{book}/{
 **Data editing rules**
 
 - The chapter list comes straight from the book's TOC and cannot be edited, so chapter boundaries never change after parsing.
-- Editing text, the pronunciation lexicon or the language is allowed: segments are recomputed, and chapters whose `chapter_key` changed become `stale` and are queued at low priority.
+- Editing text, the pronunciation lexicon or the language is allowed: segments are recomputed, and chapters whose `chapter_key` changed become `stale` and are queued at low priority. A lexicon edit (`PUT /lexicon`, 202) only saves the entries and queues a `resegment_book` job per affected book (for a global edit: books whose text mentions a changed term); each job emits `book_resegmented` when done.
 - Initializing an upload of a duplicate file (same `source_sha`) returns the existing book instead of creating a new one.
 - Listening position: the newest `updated_at` wins (last-write-wins). Bookmarks are only added or deleted by id, so they never conflict.
 

@@ -26,7 +26,15 @@ from app.dispatch.client import InProcessClient
 from app.dispatch.dispatcher import override_endpoint_client
 from app.jobs.registry import FINAL_FAILURE_HOOKS, load_handlers
 from app.jobs.worker import ROLE_KINDS, Role, Worker
-from app.models import Book, BookStatus, ChapterAudio, ChapterAudioStatus, Job, JobStatus
+from app.models import (
+    Book,
+    BookStatus,
+    ChapterAudio,
+    ChapterAudioStatus,
+    Job,
+    JobKind,
+    JobStatus,
+)
 from app.tts.fake import FakeEngine
 from app.tts.handler import SynthHandler
 from tests.fixtures.build_epubs import epub2_ncx
@@ -211,8 +219,17 @@ async def test_lifecycle_only_uses_allowed_edges(
             "/lexicon",
             json={"book_id": book_id, "entries": [{"term": "làng", "spoken": "thôn"}]},
         )
-        assert resp.status_code == 200, resp.text
-        assert resp.json()["chapters_stale"] >= 1
+        assert resp.status_code == 202, resp.text
+        assert resp.json()["books_queued"] == 1
+
+        async def resegmented() -> bool:
+            async with sm() as s:
+                statuses = set(
+                    await s.scalars(select(Job.status).where(Job.kind == JobKind.RESEGMENT_BOOK))
+                )
+            return statuses == {JobStatus.DONE}
+
+        await wait_until(resegmented, within_s=30, every_s=0.05)
         await wait_until(lambda: render_settled(sm, render_id), within_s=60, every_s=0.05)
 
         # A second voice whose engine fails on one sentence; cancel it mid-way, resume it

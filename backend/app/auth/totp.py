@@ -7,10 +7,11 @@ setting value.
 
 import base64
 import hashlib
+import time
 from datetime import datetime
 
 from cryptography.fernet import Fernet, InvalidToken
-from pyotp import random_base32
+from pyotp import random_base32, utils
 from pyotp.totp import TOTP
 
 ISSUER = "Kioku"
@@ -30,11 +31,26 @@ def provisioning_uri(secret: str, username: str) -> str:
     return TOTP(secret).provisioning_uri(name=username, issuer_name=ISSUER)
 
 
-def verify_totp(secret: str, code: str, *, at: datetime | None = None) -> bool:
+def match_totp_step(secret: str, code: str, *, at: datetime | None = None) -> int | None:
+    """The 30 s time step ``code`` belongs to (within ``VALID_WINDOW``), or None if invalid.
+
+    Callers make codes single-use by remembering the last accepted step per user
+    (``users.totp_last_step``) and refusing any step at or before it.
+    """
     code = code.replace(" ", "")
     if len(code) != 6 or not code.isascii() or not code.isdigit():
-        return False
-    return TOTP(secret).verify(code, for_time=at, valid_window=VALID_WINDOW)
+        return None
+    gen = TOTP(secret)
+    current = gen.timecode(at if at is not None else time.time())
+    for step in range(current - VALID_WINDOW, current + VALID_WINDOW + 1):
+        if utils.strings_equal(code, gen.generate_otp(step)):
+            return step
+    return None
+
+
+def verify_totp(secret: str, code: str, *, at: datetime | None = None) -> bool:
+    """Stateless check (no replay protection); see ``match_totp_step``."""
+    return match_totp_step(secret, code, at=at) is not None
 
 
 def _fernet(key: str) -> Fernet:

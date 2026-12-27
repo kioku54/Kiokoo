@@ -14,12 +14,14 @@ from app.audio.encode import (
     encode_m4a,
     measure_encoder_offset_ms,
 )
-from app.audio.ffmpeg import decoded_samples, run_ffmpeg
+from app.audio.ffmpeg import AudioError, decoded_samples, run_ffmpeg
 from app.audio.loudnorm import (
     DEFAULT_TARGET,
     LoudnessTarget,
     loudnorm_filter,
     measure_loudness,
+    parse_ebur128_summary,
+    parse_loudnorm_report,
 )
 from tests.unit.audio.helpers import SR, tone
 
@@ -133,3 +135,48 @@ def test_loudnorm_keeps_duration(tmp_path: Path) -> None:
 
 def test_silence_is_not_measurable(tmp_path: Path) -> None:
     assert measure_loudness(write_wav(tmp_path / "s.wav", np.zeros(5 * SR))) is None
+
+
+@pytest.mark.parametrize("amp_scale", [1.0, 0.03], ids=["loud", "quiet"])
+def test_ebur128_measurement_matches_loudnorm_pass1(tmp_path: Path, amp_scale: float) -> None:
+    """Pass 1 uses ebur128 (about 5x faster); it must agree with loudnorm's own measurement."""
+    src = write_wav(tmp_path / "in.wav", speechlike(amp_scale=amp_scale))
+    measured = measure_loudness(src)
+    assert measured is not None
+    af = f"loudnorm=I={DEFAULT_TARGET.integrated_lufs}:print_format=json"
+    report = parse_loudnorm_report(run_ffmpeg(["-i", src, "-af", af, "-f", "null", "-"]))
+    assert measured.input_i == pytest.approx(float(report["input_i"]), abs=0.3)
+    assert measured.input_thresh == pytest.approx(float(report["input_thresh"]), abs=0.3)
+    assert measured.input_lra == pytest.approx(float(report["input_lra"]), abs=1.0)
+    assert measured.input_tp == pytest.approx(float(report["input_tp"]), abs=0.5)
+
+
+def test_loudnorm_pass2_stays_linear_and_under_true_peak(tmp_path: Path) -> None:
+    dst = normalized_m4a(tmp_path, speechlike())
+    stderr = run_ffmpeg(["-i", dst, "-af", "ebur128=peak=true:framelog=quiet", "-f", "null", "-"])
+    out = parse_ebur128_summary(stderr)
+    assert out.input_i == pytest.approx(DEFAULT_TARGET.integrated_lufs, abs=1.0)
+    # AAC adds a little overshoot on top of the target true peak.
+    assert out.input_tp <= DEFAULT_TARGET.true_peak_db + 1.0
+
+
+def test_parse_ebur128_summary() -> None:
+    stderr = """[Parsed_ebur128_0 @ 0x1] Summary:
+
+  Integrated loudness:
+    I:         -20.2 LUFS
+    Threshold: -30.3 LUFS
+
+  Loudness range:
+    LRA:         8.7 LU
+    Threshold: -40.4 LUFS
+    LRA low:   -25.8 LUFS
+    LRA high:  -17.1 LUFS
+
+  True peak:
+    Peak:       -6.1 dBFS
+"""
+    m = parse_ebur128_summary(stderr)
+    assert (m.input_i, m.input_thresh, m.input_lra, m.input_tp) == (-20.2, -30.3, 8.7, -6.1)
+    with pytest.raises(AudioError):
+        parse_ebur128_summary("no summary here")

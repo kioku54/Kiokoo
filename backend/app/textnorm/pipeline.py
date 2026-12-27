@@ -9,7 +9,9 @@ clean-up first, so it is idempotent on display text). Order of the passes:
 1. Unicode clean-up (:mod:`unicode`) and footnote markers (:mod:`footnotes`); for Vietnamese,
    look-alike letters are folded too (Latin eth ``Ð`` → ``Đ``, see
    :func:`~app.textnorm.unicode.fold_vietnamese_lookalikes`);
+   Hán (CJK) characters are dropped (:mod:`cjk`): a TTS voice for Vietnamese cannot read them;
 2. pronunciation lexicon (global + per-book, user entries win over built-ins);
+2b. legal document numbers ``51/2001/QH10`` (:mod:`legal`);
 3. built-in abbreviations and units (:mod:`abbreviations`);
 4. Roman numerals (keyword contexts; heading start when ``heading=True``) (:mod:`roman`);
 5. dates and times (:mod:`dates`);
@@ -17,8 +19,8 @@ clean-up first, so it is idempotent on display text). Order of the passes:
 7. remaining numbers (:mod:`numbers`);
 8. final whitespace collapse.
 
-Passes 3–7 are Vietnamese-specific and only run when ``language`` is Vietnamese (``vi``,
-``vi-VN``…); for other languages only passes 1, 2 and 8 run.
+The CJK drop and passes 2b–7 are Vietnamese-specific and only run when ``language`` is
+Vietnamese (``vi``, ``vi-VN``…); for other languages only passes 1, 2 and 8 run.
 
 If an abbreviation or lexicon term swallowed the final full stop (``… v.v.``), a ``.`` is put
 back so the TTS engine still hears the end of the sentence.
@@ -27,8 +29,10 @@ back so the TTS engine still hears the end of the sentence.
 from __future__ import annotations
 
 from app.textnorm.abbreviations import expand_abbreviations
+from app.textnorm.cjk import strip_cjk
 from app.textnorm.dates import normalize_dates_times
 from app.textnorm.footnotes import remove_footnote_markers
+from app.textnorm.legal import normalize_legal_numbers
 from app.textnorm.lexicon import Lexicon
 from app.textnorm.numbers import normalize_currency_percent, normalize_numbers
 from app.textnorm.roman import normalize_roman
@@ -61,9 +65,10 @@ def normalize_for_tts(
     """Text to send to the TTS engine for ``text`` (see module docstring)."""
     display = normalize_display(text)
     vietnamese = is_vietnamese(language)
-    result = fold_vietnamese_lookalikes(display) if vietnamese else display
+    result = strip_cjk(fold_vietnamese_lookalikes(display)) if vietnamese else display
     result = lexicon.apply(result)
     if vietnamese:
+        result = normalize_legal_numbers(result)
         result = expand_abbreviations(result)
         result = normalize_roman(result, heading=heading)
         result = normalize_dates_times(result)

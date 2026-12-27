@@ -254,6 +254,45 @@ async def test_concurrent_refreshes_with_one_token_issue_at_most_one_pair(
         assert resp.status_code == 401
 
 
+async def test_known_device_id_alone_cannot_get_the_device_revoked(
+    anon: httpx.AsyncClient, db_sessionmaker: SM
+) -> None:
+    """Reuse detection needs a genuine (server-MAC'd) token of the device, not just its id."""
+    await make_user(db_sessionmaker)
+    pair = (await login(anon)).json()
+    device_id, _secret, mac = pair["refresh_token"].split(".")
+    forged = [
+        f"{device_id}.{'A' * 43}",  # legacy (unsigned) form
+        f"{device_id}.{'A' * 43}.{'A' * 43}",
+        f"{device_id}.{'A' * 43}.{mac}",  # MAC of another secret
+    ]
+    for token in forged:
+        resp = await anon.post("/auth/refresh", json={"refresh_token": token})
+        assert resp.status_code == 401
+    async with db_sessionmaker() as s:
+        device = await s.get(Device, uuid.UUID(device_id))
+        assert device is not None and device.revoked_at is None
+    # The device's real token still works.
+    resp = await anon.post("/auth/refresh", json={"refresh_token": pair["refresh_token"]})
+    assert resp.status_code == 200
+
+
+async def test_stale_legacy_unsigned_token_is_refused_without_revoking(
+    anon: httpx.AsyncClient, db_sessionmaker: SM
+) -> None:
+    """Pre-MAC tokens still work while current, but a stale one can't be told from a guess."""
+    await make_user(db_sessionmaker)
+    pair = (await login(anon)).json()
+    legacy = pair["refresh_token"].rsplit(".", 1)[0]
+    rotated = await anon.post("/auth/refresh", json={"refresh_token": legacy})
+    assert rotated.status_code == 200
+    assert rotated.json()["refresh_token"].count(".") == 2  # upgraded to the signed form
+    resp = await anon.post("/auth/refresh", json={"refresh_token": legacy})
+    assert resp.status_code == 401
+    new = await anon.post("/auth/refresh", json={"refresh_token": rotated.json()["refresh_token"]})
+    assert new.status_code == 200
+
+
 @pytest.mark.parametrize(
     "mangle",
     [
@@ -401,11 +440,6 @@ async def test_totp_rejects_missing_malformed_and_out_of_window_codes(
         assert (await login(c, totp=gen.now())).status_code == 200
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="open finding (Low): a TOTP code is not single-use; it can be replayed within its "
-    "~90 s acceptance window together with the password",
-)
 async def test_totp_code_cannot_be_replayed(app: FastAPI, db_sessionmaker: SM) -> None:
     secret = await make_user(db_sessionmaker, enable_totp=True)
     assert secret is not None
@@ -414,6 +448,35 @@ async def test_totp_code_cannot_be_replayed(app: FastAPI, db_sessionmaker: SM) -
         assert (await login(c, totp=code)).status_code == 200
     async with client_from(app, "198.51.100.2") as c:
         assert (await login(c, totp=code)).status_code == 401
+
+
+async def test_totp_older_step_is_refused_after_a_newer_one_was_used(
+    app: FastAPI, db_sessionmaker: SM
+) -> None:
+    secret = await make_user(db_sessionmaker, enable_totp=True)
+    assert secret is not None
+    gen, now = TOTP(secret), time.time()
+    async with client_from(app, "198.51.100.1") as c:
+        assert (await login(c, totp=gen.at(now + 30))).status_code == 200
+    # Still inside the ±1 step window, but not later than the step already used.
+    for i, at in enumerate((now, now - 30)):
+        async with client_from(app, f"198.51.100.{i + 2}") as c:
+            assert (await login(c, totp=gen.at(at))).status_code == 401
+
+
+async def test_concurrent_logins_with_one_totp_code_succeed_at_most_once(
+    app: FastAPI, db_sessionmaker: SM
+) -> None:
+    secret = await make_user(db_sessionmaker, enable_totp=True)
+    assert secret is not None
+    code = TOTP(secret).now()
+
+    async def attempt(i: int) -> int:
+        async with client_from(app, f"198.51.100.{i + 1}") as c:
+            return (await login(c, totp=code)).status_code
+
+    statuses = await asyncio.gather(*(attempt(i) for i in range(6)))
+    assert sorted(statuses) == [200] + [401] * 5, statuses
 
 
 # ---- Timing ----------------------------------------------------------------------------------

@@ -17,6 +17,9 @@ class User(Base):
     username: Mapped[str] = mapped_column(unique=True)
     password_hash: Mapped[str]  # argon2id
     totp_secret: Mapped[str | None]
+    # Last accepted TOTP time step (unix time // 30): codes are single-use, so a login must
+    # present a code from a later step (replay protection).
+    totp_last_step: Mapped[int | None] = mapped_column(BigInteger)
 
 
 class Device(Base):

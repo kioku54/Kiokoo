@@ -45,6 +45,9 @@ class EventType(StrEnum):
     # A chapter's synth job failed for good: {book_id, render_id, chapter_id, code, reason}; code
     # is a request error code such as quota_exceeded / auth_failed (app.tts.protocol).
     RENDER_FAILED = "render_failed"
+    # A background resegment (after a lexicon edit) finished:
+    # {book_id, chapters_changed, chapters_stale}.
+    BOOK_RESEGMENTED = "book_resegmented"
 
 
 @dataclass(frozen=True)

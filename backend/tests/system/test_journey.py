@@ -413,10 +413,12 @@ def test_lexicon_edit_rerenders_only_the_affected_chapter(api: Api, rendered: Jo
     put = api.ok(
         "PUT",
         "/lexicon",
+        status=202,
         json={"book_id": j.book_id, "entries": [{"term": LEXICON_TERM, "spoken": "Do Bờ Lắc"}]},
     )
-    assert put["books_resegmented"] == 1
-    assert put["chapters_stale"] == 1
+    assert put["books_queued"] == 1
+    resegmented = j.sse.wait_for("book_resegmented", after=mark, timeout=120, book_id=j.book_id)
+    assert resegmented.data["chapters_stale"] == 1
     got = api.ok("GET", "/lexicon", params={"book_id": j.book_id})
     assert got["entries"] == [{"term": LEXICON_TERM, "spoken": "Do Bờ Lắc"}]
 
@@ -448,7 +450,9 @@ def test_lexicon_edit_rerenders_only_the_affected_chapter(api: Api, rendered: Jo
     assert new_timings["chapter_key"] == new_key
 
     # Clean up the scope (resegments again: the chapter goes back to its first key).
-    api.ok("PUT", "/lexicon", json={"book_id": j.book_id, "entries": []})
+    mark = j.sse.mark()
+    api.ok("PUT", "/lexicon", status=202, json={"book_id": j.book_id, "entries": []})
+    j.sse.wait_for("book_resegmented", after=mark, timeout=120, book_id=j.book_id)
     wait_render_done(api, j.render_id)
 
 

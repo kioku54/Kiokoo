@@ -341,3 +341,42 @@ async def test_0003_eta_columns_up_and_down(empty_db_url: str) -> None:
     assert not stamps & await columns()
     await asyncio.to_thread(command.upgrade, cfg, "head")
     assert stamps <= await columns()
+
+
+async def _scalar(url: str, sql: str) -> Any:
+    engine = make_engine(url)
+    try:
+        async with engine.begin() as conn:
+            return (await conn.execute(text(sql))).scalar()
+    finally:
+        await engine.dispose()
+
+
+async def test_0004_totp_last_step_up_and_down(empty_db_url: str) -> None:
+    cfg = alembic_config(empty_db_url)
+    exists = (
+        "SELECT count(*) FROM information_schema.columns "
+        "WHERE table_name = 'users' AND column_name = 'totp_last_step'"
+    )
+    await asyncio.to_thread(command.upgrade, cfg, "0004")
+    assert await _scalar(empty_db_url, exists) == 1
+    await asyncio.to_thread(command.downgrade, cfg, "0003")
+    assert await _scalar(empty_db_url, exists) == 0
+    await asyncio.to_thread(command.upgrade, cfg, "head")
+    assert await _scalar(empty_db_url, exists) == 1
+
+
+async def test_0005_resegment_job_kind_up_and_down(empty_db_url: str) -> None:
+    """0005 allows ``resegment_book`` jobs; downgrading drops queued ones, then forbids them."""
+    cfg = alembic_config(empty_db_url)
+    insert_job = (
+        "INSERT INTO jobs (kind, payload) VALUES ('resegment_book', '{}'::jsonb) RETURNING id"
+    )
+    await asyncio.to_thread(command.upgrade, cfg, "0005")
+    assert await _scalar(empty_db_url, insert_job) is not None
+    await asyncio.to_thread(command.downgrade, cfg, "0004")
+    assert await _scalar(empty_db_url, "SELECT count(*) FROM jobs") == 0
+    with pytest.raises(IntegrityError):
+        await _scalar(empty_db_url, insert_job)
+    await asyncio.to_thread(command.upgrade, cfg, "head")
+    assert await _scalar(empty_db_url, insert_job) is not None

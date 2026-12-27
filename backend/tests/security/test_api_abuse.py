@@ -234,8 +234,8 @@ async def test_lexicon_terms_with_unicode_tricks_are_safe(
     client: httpx.AsyncClient, term: str
 ) -> None:
     resp = await client.put("/lexicon", json={"entries": [{"term": term, "spoken": "ây ai"}]})
-    assert resp.status_code in (200, 422), resp.text
-    if resp.status_code == 200:
+    assert resp.status_code in (202, 422), resp.text
+    if resp.status_code == 202:
         listed = (await client.get("/lexicon")).json()
         assert len(listed["entries"]) <= 1
 

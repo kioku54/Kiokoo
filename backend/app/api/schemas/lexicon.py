@@ -42,5 +42,7 @@ class LexiconOut(BaseModel):
 
 
 class LexiconPutResponse(LexiconOut):
-    books_resegmented: int = Field(description="Books whose segments were recomputed")
-    chapters_stale: int = Field(description="Rendered chapters queued for re-rendering")
+    books_queued: int = Field(
+        description="Books queued for a background resegment; a ``book_resegmented`` event "
+        "follows for each, then affected rendered chapters are re-rendered"
+    )

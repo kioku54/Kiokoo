@@ -15,3 +15,9 @@ build/
 *.egg-info/
 *.local.*
 .claude/
+
+# User-supplied books dropped at the repo root for manual test renders: never commit them.
+# Anchored to the root so test fixtures elsewhere are unaffected.
+/*.epub
+/*.pdf
+/*.mobi
