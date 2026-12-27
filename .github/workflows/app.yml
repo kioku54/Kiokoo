@@ -1,0 +1,71 @@
+name: app-ci
+
+on:
+  push:
+    paths:
+      - "app/**"
+      - "backend/app/api/**"
+      - ".github/workflows/app.yml"
+  pull_request:
+    paths:
+      - "app/**"
+      - "backend/app/api/**"
+      - ".github/workflows/app.yml"
+
+concurrency:
+  group: app-ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: app
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          flutter-version: 3.50.1
+          cache: true
+
+      - name: Install dependencies
+        run: flutter pub get --enforce-lockfile
+
+      # Generated code is committed; fail if it is stale.
+      - name: Generated code is up to date
+        run: |
+          dart run build_runner build --delete-conflicting-outputs
+          python3 tool/gen_client.py
+          git diff --exit-code -- . ':(exclude)pubspec.lock'
+          test -z "$(git status --porcelain --untracked-files=all -- .)"
+
+      - name: Analyze
+        run: flutter analyze
+
+      - name: Test
+        run: flutter test --exclude-tags live
+
+      - name: Build web
+        run: flutter build web --dart-define-from-file=config/dev.json
+
+  # The committed OpenAPI snapshot (input of the Dart client) must match the backend.
+  openapi-drift:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: astral-sh/setup-uv@v6
+        with:
+          enable-cache: true
+          cache-dependency-glob: backend/uv.lock
+
+      - name: Export schema and compare
+        working-directory: backend
+        run: |
+          uv sync --frozen
+          uv run python -c "import json; from app.main import create_app; print(json.dumps(create_app().openapi(), indent=2, ensure_ascii=False))" > /tmp/openapi.json
+          diff -u ../app/openapi/kioku.openapi.json /tmp/openapi.json || {
+            echo "::error::app/openapi/kioku.openapi.json is stale: run 'make app-client' and commit"; exit 1; }

@@ -1,0 +1,38 @@
+name: kioku
+description: "Kioku — personal Vietnamese audiobooks"
+publish_to: 'none'
+
+version: 0.1.0+1
+
+environment:
+  sdk: ^3.14.0
+
+# Versions resolved on Flutter 3.50.1 / Dart 3.14; pubspec.lock is committed (app, not package).
+dependencies:
+  flutter:
+    sdk: flutter
+  flutter_localizations:
+    sdk: flutter
+  material_ui: ^1.14.0            # Material (moved out of the SDK in Flutter 3.47)
+  cupertino_icons: ^1.0.8
+
+  flutter_riverpod: ^3.5.0        # state + dependency injection (no codegen)
+  go_router: ^18.2.1              # routing, auth redirect, shell with bottom navigation
+  dio: ^5.11.1                    # HTTP; the generated client and AuthInterceptor sit on it
+  drift: ^2.36.0                  # local SQLite (library, progress, downloads, outbox)
+  drift_flutter: ^0.3.1           # platform database connections (native + web)
+  flutter_secure_storage: ^11.2.0 # tokens in Keychain / Keystore
+  intl: ^0.20.3                   # l10n runtime
+  meta: ^1.17.0
+  uuid: ^4.7.0                    # install id, client-side bookmark ids
+
+dev_dependencies:
+  flutter_test:
+    sdk: flutter
+  flutter_lints: ^6.0.0
+  build_runner: ^2.17.2
+  drift_dev: ^2.36.0
+
+flutter:
+  generate: true                  # l10n from lib/l10n/*.arb (l10n.yaml)
+  uses-material-design: true

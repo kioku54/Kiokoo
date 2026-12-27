@@ -1,0 +1,4 @@
+{
+  "KIOKU_FLAVOR": "prod",
+  "KIOKU_API_BASE_URL": "https://api.example.com"
+}

@@ -1,7 +1,9 @@
 COMPOSE := docker compose -f deploy/docker-compose.dev.yml
 BACKEND := cd backend &&
+APP := cd app &&
 
-.PHONY: dev down test test-unit test-corpus test-system test-perf test-live coverage lint fmt migrate
+.PHONY: dev down test test-unit test-corpus test-system test-perf test-live coverage lint fmt migrate \
+	app-get app-gen app-openapi app-client app-db-schema app-test app-analyze app-web-assets app-run-web
 
 dev: ## Start the local stack (postgres, minio, api with reload)
 	$(COMPOSE) up --build
@@ -41,3 +43,37 @@ fmt: ## Auto-format and apply safe lint fixes
 
 migrate: ## Apply DB migrations (alembic upgrade head; DATABASE_URL defaults to localhost)
 	$(BACKEND) uv run alembic upgrade head
+
+# --- Flutter app (app/) -----------------------------------------------------------------------
+
+DRIFT_WEB_VERSION := 2.36.0
+SQLITE3_WEB_VERSION := 3.9.4
+
+app-get: ## Fetch Flutter dependencies
+	$(APP) flutter pub get
+
+app-gen: ## Generated app code: drift (build_runner) + Dart API client from the committed OpenAPI
+	$(APP) dart run build_runner build --delete-conflicting-outputs && python3 tool/gen_client.py
+
+app-openapi: ## Export the backend's OpenAPI schema to app/openapi/kioku.openapi.json
+	unset VIRTUAL_ENV; $(BACKEND) uv run python -c "import json; from app.main import create_app; print(json.dumps(create_app().openapi(), indent=2, ensure_ascii=False))" > ../app/openapi/kioku.openapi.json.tmp \
+		&& mv ../app/openapi/kioku.openapi.json.tmp ../app/openapi/kioku.openapi.json
+
+app-client: app-openapi ## Re-export the OpenAPI schema from the backend and regenerate the Dart client
+	$(APP) python3 tool/gen_client.py
+
+app-db-schema: ## After bumping the drift schemaVersion: snapshot schema + generate migration helpers/tests
+	$(APP) dart run drift_dev make-migrations
+
+app-test: ## Flutter unit + widget tests (integration tests against a live backend are tagged and excluded)
+	$(APP) flutter test --exclude-tags live
+
+app-analyze: ## flutter analyze (strict) + check the generated client matches the OpenAPI schema
+	$(APP) flutter analyze && python3 tool/gen_client.py --check
+
+app-web-assets: ## Download drift's web runtime (sqlite3.wasm, drift_worker.js) into app/web (gitignored)
+	curl -fsSL -o app/web/sqlite3.wasm https://github.com/simolus3/sqlite3.dart/releases/download/sqlite3-$(SQLITE3_WEB_VERSION)/sqlite3.wasm
+	curl -fsSL -o app/web/drift_worker.js https://github.com/simolus3/drift/releases/download/drift-$(DRIFT_WEB_VERSION)/drift_worker.js
+
+app-run-web: ## Run the app in Chrome against the local backend (`make dev`)
+	$(APP) flutter run -d chrome --web-port 5173 --dart-define-from-file=config/dev.json
