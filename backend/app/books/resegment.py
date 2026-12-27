@@ -32,7 +32,7 @@ from app.core.config import Settings
 from app.core.logging import get_logger
 from app.core.states import transition
 from app.core.storage import Storage
-from app.ingest import parse_epub
+from app.ingest import parse_book_file
 from app.jobs import priority, queue
 from app.models import (
     Book,
@@ -80,7 +80,7 @@ def _rebuild(
     intro: str,
     language: str,
 ) -> list[list[SegmentDraft]]:
-    parsed = parse_epub(data)
+    parsed = parse_book_file(data)
     found = [(c.idx, c.title) for c in parsed.chapters]
     if found != list(chapters):
         raise ResegmentError("the source's chapters no longer match the database")

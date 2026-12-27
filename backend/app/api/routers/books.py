@@ -11,7 +11,8 @@ See docs/diagrams/02-ingest.d2. Upload flow for the app:
 import uuid
 from typing import Annotated
 
-from fastapi import APIRouter, File, Query, Response, UploadFile, status
+import httpx
+from fastapi import APIRouter, Depends, File, Query, Response, UploadFile, status
 
 from app.api.deps import DbSession, SettingsDep, StorageDep
 from app.api.errors import error_responses
@@ -21,11 +22,15 @@ from app.api.schemas.books import (
     BookInitRequest,
     BookInitResponse,
     BookOut,
+    BookPreviewOut,
     BookRender,
     BookUpdate,
     BookUpdateResponse,
+    ChapterPreviewOut,
     ConfirmRequest,
     ConfirmResponse,
+    IsbnSuggestion,
+    IsbnSuggestionsOut,
     LibraryBook,
     ListeningProgress,
     RenderSummary,
@@ -34,12 +39,26 @@ from app.api.schemas.books import (
 )
 from app.auth.deps import CurrentDevice
 from app.books import service
+from app.books.isbn_lookup import IsbnLookup, parse_isbn, shared_cache
 from app.core.config import Settings
+from app.core.errors import InvalidError
 from app.core.storage import Storage
 from app.ingest.matter import default_selection
 from app.models import Book, BookStatus
 
 router = APIRouter(prefix="/books", tags=["books"])
+
+
+def get_isbn_transport() -> httpx.AsyncBaseTransport | None:
+    """HTTP transport of the ISBN lookup: None = the network (tests: ``httpx.MockTransport``)."""
+    return None
+
+
+def get_isbn_lookup(
+    settings: SettingsDep,
+    transport: Annotated[httpx.AsyncBaseTransport | None, Depends(get_isbn_transport)],
+) -> IsbnLookup:
+    return IsbnLookup(settings, transport, shared_cache(settings))
 
 
 def book_out(book: Book, storage: Storage, settings: Settings) -> BookOut:
@@ -86,7 +105,8 @@ async def init_book(
 ) -> BookInitResponse:
     """Start an upload. 201 with a presigned PUT for a new book (status ``uploading``); 200
     with the existing book for a known sha256 (``upload`` is null, or a fresh URL if that
-    book is still ``uploading``). 413 above the size limit, 415 for non-EPUB names."""
+    book is still ``uploading``). EPUB, PDF (with a text layer) and TXT are accepted, by file
+    extension, else ``content_type``. 413 above the size limit, 415 for other formats."""
     result = await service.init_upload(
         session,
         storage,
@@ -94,6 +114,7 @@ async def init_book(
         sha256_hex=body.sha256,
         filename=body.filename,
         size_bytes=body.size_bytes,
+        content_type=body.content_type,
     )
     if not result.created:
         response.status_code = status.HTTP_200_OK
@@ -219,6 +240,80 @@ async def get_book(
         ],
         tts_chars=detail.tts_chars,
         estimated_tts_credits=service.estimated_tts_credits(settings, detail.tts_chars),
+    )
+
+
+@router.get("/{book_id}/preview", operation_id="books_preview", responses=error_responses(401, 404))
+async def preview_book(
+    book_id: uuid.UUID,
+    _: CurrentDevice,
+    session: DbSession,
+    chars: Annotated[int, Query(ge=50, le=5000, description="Characters per chapter")] = 600,
+) -> BookPreviewOut:
+    """The beginning of every chapter's text, to check the extraction (PDF and TXT especially)
+    before confirming. The full text of one chapter is at ``GET /chapters/{id}/text``."""
+    book = await service.get_book(session, book_id)
+    previews = await service.book_preview(session, book_id, chars)
+    return BookPreviewOut(
+        book_id=book.id,
+        format=book.format,
+        chapters=[
+            ChapterPreviewOut(
+                id=p.chapter.id,
+                idx=p.chapter.idx,
+                title=p.chapter.title,
+                group_title=p.chapter.group_title,
+                char_count=p.chapter.char_count,
+                text=p.text,
+                truncated=p.truncated,
+            )
+            for p in previews
+        ],
+    )
+
+
+@router.get(
+    "/{book_id}/isbn-suggestions",
+    operation_id="books_isbn_suggestions",
+    responses=error_responses(401, 404, 422, 503),
+)
+async def isbn_suggestions(
+    book_id: uuid.UUID,
+    _: CurrentDevice,
+    session: DbSession,
+    lookup: Annotated[IsbnLookup, Depends(get_isbn_lookup)],
+    isbn: Annotated[
+        str | None, Query(max_length=32, description="ISBN to look up; default: the book's")
+    ] = None,
+) -> IsbnSuggestionsOut:
+    """Metadata suggestions from Open Library for an ISBN (suggest-only: nothing is saved).
+    422 ``isbn_missing`` (no ISBN given and none in the book) or ``invalid_isbn`` (bad
+    checksum); 503 ``isbn_lookup_disabled`` / ``isbn_lookup_unavailable``."""
+    book = await service.get_book(session, book_id)
+    raw = isbn if isbn is not None else book.isbn
+    if not raw:
+        raise InvalidError("isbn_missing", "the book has no ISBN; pass one with ?isbn=")
+    normalized = parse_isbn(raw)
+    # Release the database connection while waiting on the network.
+    await session.commit()
+    found = await lookup.lookup(normalized)
+    return IsbnSuggestionsOut(
+        isbn=normalized,
+        suggestion=None
+        if found is None
+        else IsbnSuggestion(
+            isbn=found.isbn,
+            title=found.title,
+            authors=found.authors,
+            publisher=found.publisher,
+            published_year=found.published_year,
+            language=found.language,
+            description=found.description,
+            series=found.series,
+            tags=found.tags,
+            cover_url=found.cover_url,
+            source_url=found.source_url,
+        ),
     )
 
 

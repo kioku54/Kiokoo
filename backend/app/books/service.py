@@ -34,6 +34,7 @@ from app.core.logging import get_logger
 from app.core.states import transition
 from app.core.storage import Storage
 from app.ingest.metadata import process_cover
+from app.ingest.sniff import looks_like_text
 from app.jobs import priority, queue
 from app.models import (
     Book,
@@ -48,6 +49,7 @@ from app.models import (
     PlaybackProgress,
     Render,
     Segment,
+    SegmentKind,
     Voice,
 )
 from app.render import service as renders
@@ -56,7 +58,27 @@ log = get_logger(__name__)
 
 EPUB_CONTENT_TYPE = "application/epub+zip"
 ZIP_MAGIC = b"PK\x03\x04"  # an EPUB is a ZIP; parse_book does the full format check
-SUPPORTED_EXTENSIONS = {".epub": BookFormat.EPUB}  # MVP: EPUB only
+SUPPORTED_EXTENSIONS = {
+    ".epub": BookFormat.EPUB,
+    ".pdf": BookFormat.PDF,
+    ".txt": BookFormat.TXT,
+    ".text": BookFormat.TXT,
+}
+CONTENT_TYPES = {
+    BookFormat.EPUB: EPUB_CONTENT_TYPE,
+    BookFormat.PDF: "application/pdf",
+    BookFormat.TXT: "text/plain",
+}
+# Used when the file name has no known extension (e.g. a picker returning a bare name).
+FORMATS_BY_CONTENT_TYPE = {
+    EPUB_CONTENT_TYPE: BookFormat.EPUB,
+    "application/pdf": BookFormat.PDF,
+    "application/x-pdf": BookFormat.PDF,
+    "text/plain": BookFormat.TXT,
+}
+_FORMAT_NAMES = {BookFormat.EPUB: "an EPUB", BookFormat.PDF: "a PDF", BookFormat.TXT: "a text file"}
+# Bytes read back from the stored object to check it is of the declared format.
+MAGIC_PROBE_BYTES = 4096
 # Fields whose change alters the spoken audio (language, and the intro "{title}, {authors}").
 EDITABLE_FIELDS = (
     "title",
@@ -73,8 +95,29 @@ EDITABLE_FIELDS = (
 )
 
 
-def source_key(book_id: uuid.UUID) -> str:
-    return f"books/{book_id}/source.epub"
+def source_key(book_id: uuid.UUID, book_format: BookFormat = BookFormat.EPUB) -> str:
+    return f"books/{book_id}/source.{book_format.value}"
+
+
+def book_format_of(filename: str, content_type: str | None) -> BookFormat | None:
+    """Declared format: the file extension, else the content type the client sent."""
+    suffix = PurePosixPath(filename.replace("\\", "/")).suffix.lower()
+    if suffix in SUPPORTED_EXTENSIONS:
+        return SUPPORTED_EXTENSIONS[suffix]
+    if content_type:
+        return FORMATS_BY_CONTENT_TYPE.get(content_type.split(";")[0].strip().lower())
+    return None
+
+
+def magic_matches(book_format: BookFormat, head: bytes) -> bool:
+    """Cheap check of the first bytes of an upload (parse_book does the full check)."""
+    match book_format:
+        case BookFormat.EPUB:
+            return head.startswith(ZIP_MAGIC)
+        case BookFormat.PDF:
+            return b"%PDF-" in head[:1024]
+        case BookFormat.TXT:
+            return not head.startswith(ZIP_MAGIC) and looks_like_text(head)
 
 
 def custom_cover_key(book_id: uuid.UUID, jpeg: bytes) -> str:
@@ -123,15 +166,16 @@ class InitResult:
 
 def _upload_target(storage: Storage, settings: Settings, book: Book) -> UploadTarget:
     checksum = _sha256_b64(book.source_sha)
+    content_type = CONTENT_TYPES[book.format]
     url = storage.presign_put(
         book.source_key,
         expires=settings.presign_ttl_s,
-        content_type=EPUB_CONTENT_TYPE,
+        content_type=content_type,
         checksum_sha256_b64=checksum,
     )
     return UploadTarget(
         url=url,
-        headers={"x-amz-checksum-sha256": checksum, "Content-Type": EPUB_CONTENT_TYPE},
+        headers={"x-amz-checksum-sha256": checksum, "Content-Type": content_type},
         expires_at=datetime.now(UTC) + timedelta(seconds=settings.presign_ttl_s),
     )
 
@@ -144,6 +188,7 @@ async def init_upload(
     sha256_hex: str,
     filename: str,
     size_bytes: int,
+    content_type: str | None = None,
 ) -> InitResult:
     """Dedupe by ``source_sha``, else create the book in ``uploading`` with a presigned PUT.
 
@@ -152,9 +197,9 @@ async def init_upload(
     if size_bytes > settings.max_upload_bytes:
         raise TooLargeError(f"the file is larger than {settings.max_upload_bytes} bytes")
     name = PurePosixPath(filename.replace("\\", "/"))
-    book_format = SUPPORTED_EXTENSIONS.get(name.suffix.lower())
+    book_format = book_format_of(filename, content_type)
     if book_format is None:
-        raise UnsupportedMediaError("only EPUB files are supported")
+        raise UnsupportedMediaError("only EPUB, PDF and TXT files are supported")
     sha = sha256_hex.lower()
 
     book_id = uuid.uuid4()
@@ -163,11 +208,12 @@ async def init_upload(
         .values(
             id=book_id,
             status=BookStatus.UPLOADING,
-            source_key=source_key(book_id),
+            source_key=source_key(book_id, book_format),
             source_sha=sha,
             size_bytes=size_bytes,
             format=book_format,
-            title=name.stem.strip() or name.name,
+            title=(name.stem if name.suffix.lower() in SUPPORTED_EXTENSIONS else name.name).strip()
+            or name.name,
         )
         .on_conflict_do_nothing(index_elements=[Book.source_sha])
         .returning(Book)
@@ -210,9 +256,11 @@ async def complete_upload(session: AsyncSession, storage: Storage, book_id: uuid
     elif head.get("ChecksumSHA256") != _sha256_b64(book.source_sha):
         reason = "The uploaded file does not match its checksum."
     else:
-        magic = await asyncio.to_thread(storage.get_range, book.source_key, 0, len(ZIP_MAGIC) - 1)
-        if magic != ZIP_MAGIC:
-            reason = "The uploaded file is not an EPUB."
+        head_bytes = await asyncio.to_thread(
+            storage.get_range, book.source_key, 0, MAGIC_PROBE_BYTES - 1
+        )
+        if not magic_matches(book.format, head_bytes):
+            reason = f"The uploaded file is not {_FORMAT_NAMES[book.format]}."
     if reason is not None:
         await asyncio.to_thread(storage.delete_keys, [book.source_key])
         await transition(session, Book, book_id, BookStatus.FAILED)
@@ -365,6 +413,78 @@ async def book_detail(session: AsyncSession, book_id: uuid.UUID) -> BookDetail:
         default_render_id=default_id,
         tts_chars=int(tts_chars or 0),
     )
+
+
+# ---- Text preview before confirm (M3.3) -------------------------------------------------------
+
+
+@dataclass(frozen=True)
+class ChapterPreview:
+    chapter: Chapter
+    text: str  # paragraphs separated by "\n"
+    truncated: bool
+
+
+async def book_preview(
+    session: AsyncSession, book_id: uuid.UUID, max_chars: int
+) -> list[ChapterPreview]:
+    """The first ``max_chars`` characters of every chapter's display text (no spoken intro),
+    so the user can check a PDF/TXT extraction before confirming. Only the sentences needed
+    are read: a running sum per chapter stops at the limit."""
+    await get_book(session, book_id)
+    length = func.length(Segment.text_display)
+    ranked = (
+        select(
+            Segment.chapter_id,
+            Segment.idx,
+            Segment.para_idx,
+            Segment.text_display,
+            (
+                func.sum(length).over(partition_by=Segment.chapter_id, order_by=Segment.idx)
+                - length
+            ).label("before"),
+            func.count().over(partition_by=Segment.chapter_id).label("total"),
+        )
+        .join(Chapter, Chapter.id == Segment.chapter_id)
+        .where(
+            Chapter.book_id == book_id,
+            Segment.kind != SegmentKind.INTRO,
+            Segment.text_display != "",
+        )
+        .subquery()
+    )
+    rows = (
+        await session.execute(
+            select(ranked.c.chapter_id, ranked.c.para_idx, ranked.c.text_display, ranked.c.total)
+            .where(ranked.c.before <= max_chars)
+            .order_by(ranked.c.chapter_id, ranked.c.idx)
+        )
+    ).all()
+    by_chapter: dict[uuid.UUID, list[tuple[int, str]]] = {}
+    totals: dict[uuid.UUID, int] = {}
+    for chapter_id, para_idx, text, total in rows:
+        by_chapter.setdefault(chapter_id, []).append((para_idx, text))
+        totals[chapter_id] = total
+    chapters = (
+        await session.scalars(
+            select(Chapter).where(Chapter.book_id == book_id).order_by(Chapter.idx)
+        )
+    ).all()
+    previews: list[ChapterPreview] = []
+    for chapter in chapters:
+        text = ""
+        last_para: int | None = None
+        for para_idx, sentence in by_chapter.get(chapter.id, []):
+            sep = "" if not text else (" " if para_idx == last_para else "\n")
+            text += sep + sentence
+            last_para = para_idx
+        shown = by_chapter.get(chapter.id, [])
+        truncated = len(text) > max_chars or len(shown) < totals.get(chapter.id, 0)
+        if len(text) > max_chars:
+            cut = text.rfind(" ", 0, max_chars)
+            text = text[: cut if cut > max_chars // 2 else max_chars].rstrip() + "…"
+        previews.append(ChapterPreview(chapter, text, truncated))
+    return previews
 
 
 # ---- Metadata, cover, confirm, delete ---------------------------------------------------------

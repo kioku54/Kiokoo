@@ -28,3 +28,25 @@ def check_markup(raw: bytes) -> None:
     """Refuse a markup document too large to parse safely."""
     if len(raw) > MAX_MARKUP_BYTES or raw.count(b"<") > MAX_MARKUP_TAGS:
         raise IngestError("The EPUB contains a document that is too large to read.")
+
+
+# -- PDF and TXT (M3.3) ------------------------------------------------------------------------
+# A PDF is a graph of compressed streams: a tiny file can inflate a page's content to gigabytes
+# (flate bomb), or reference one large stream from thousands of pages or many times from one
+# page (amplification). pypdf caps each decoded stream; these limits bound the rest.
+
+# Pages read from one PDF (a 2000-page tome is already exceptional).
+MAX_PDF_PAGES = 10_000
+# Decoded content-stream bytes of one page, counting a stream once per reference.
+MAX_PDF_PAGE_CONTENT_BYTES = 16 * 1024 * 1024
+# Decoded content-stream bytes of the whole document.
+MAX_PDF_TOTAL_CONTENT_BYTES = MAX_TOTAL_READ_BYTES
+# Any single decoded stream (pypdf's own default is 75 MB).
+MAX_PDF_STREAM_BYTES = 16 * 1024 * 1024
+# Outline (bookmarks) entries walked; also bounds its nesting.
+MAX_PDF_OUTLINE_ITEMS = 20_000
+MAX_PDF_OUTLINE_DEPTH = 32
+# Wall-clock budget of one PDF text extraction, checked while pypdf walks content operators.
+PDF_PARSE_TIMEOUT_S = 300.0
+# A TXT larger than this cannot fit MAX_BOOK_TEXT_CHARS in any supported encoding.
+MAX_TXT_BYTES = MAX_BOOK_TEXT_CHARS * 4

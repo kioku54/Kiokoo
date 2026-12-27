@@ -37,8 +37,9 @@ def fast_settings(**overrides: Any) -> Settings:
 async def create_uploaded_book(sm: SM, storage: Storage, data: bytes, **values: Any) -> uuid.UUID:
     """Store ``data`` as the source of a new book in status ``uploaded``."""
     book_id = uuid.uuid4()
-    key = f"books/{book_id}/source.epub"
-    await asyncio.to_thread(storage.put_bytes, key, data, "application/epub+zip")
+    book_format = values.pop("format", BookFormat.EPUB)
+    key = f"books/{book_id}/source.{book_format.value}"
+    await asyncio.to_thread(storage.put_bytes, key, data, "application/octet-stream")
     async with session_scope(sm) as s:
         s.add(
             Book(
@@ -47,7 +48,7 @@ async def create_uploaded_book(sm: SM, storage: Storage, data: bytes, **values: 
                 source_key=key,
                 source_sha=hashlib.sha256(data).hexdigest(),
                 size_bytes=len(data),
-                format=BookFormat.EPUB,
+                format=book_format,
                 **{"title": "upload", **values},
             )
         )

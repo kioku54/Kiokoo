@@ -48,3 +48,7 @@ def test_sniff_format() -> None:
     assert sniff_format(b"\x00\x01\x02\xff\xfe\x00binary") is None
     assert sniff_format(b"") is None
     assert sniff_format(b"PK\x03\x04garbage") is None
+    # Legacy 8-bit Vietnamese (windows-1258) and UTF-16 without BOM are text too.
+    assert sniff_format("Tiếng Việt có dấu".encode("cp1258", errors="ignore") + b"\xd2") == "txt"
+    assert sniff_format("Chương 1\nNội dung.".encode("utf-16-le")) == "txt"
+    assert sniff_format(bytes(range(1, 32)) * 50) is None  # control characters
