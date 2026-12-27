@@ -2,9 +2,9 @@
 
 One image, two roles (architecture §7):
 
-* ``worker``: ``parse_book``, ``assemble_chapter``, ``send_push``, ``delete_objects``, plus
-  the periodic tasks of :mod:`app.jobs.scheduler` (reaper, upload cleanup, orphan sweep,
-  queue gauges).
+* ``worker``: ``parse_book``, ``assemble_chapter``, ``send_push``, ``delete_objects``,
+  ``resegment_book``, plus the periodic tasks of :mod:`app.jobs.scheduler` (reaper, upload
+  cleanup, orphan sweep, queue gauges).
 * ``dispatcher``: ``synth_chapter``, ``voice_preview`` (sent to the serverless GPU endpoint).
 
 Each of the N slots loops: claim -> run the handler (heartbeat every 30 s in the background)
@@ -68,6 +68,7 @@ ROLE_KINDS: Mapping[Role, tuple[JobKind, ...]] = {
         JobKind.ASSEMBLE_CHAPTER,
         JobKind.SEND_PUSH,
         JobKind.DELETE_OBJECTS,
+        JobKind.RESEGMENT_BOOK,
     ),
     Role.DISPATCHER: (JobKind.SYNTH_CHAPTER, JobKind.VOICE_PREVIEW),
 }

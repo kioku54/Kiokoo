@@ -36,6 +36,7 @@ from app.auth.deps import CurrentDevice
 from app.books import service
 from app.core.config import Settings
 from app.core.storage import Storage
+from app.ingest.matter import default_selection
 from app.models import Book, BookStatus
 
 router = APIRouter(prefix="/books", tags=["books"])
@@ -185,6 +186,9 @@ async def get_book(
 ) -> BookDetail:
     """Metadata, chapters (with the default render's audio status) and renders."""
     detail = await service.book_detail(session, book_id)
+    selection = default_selection(
+        [(c.chapter.title, c.chapter.char_count) for c in detail.chapters]
+    )
     return BookDetail(
         **book_out(detail.book, storage, settings).model_dump(),
         default_render_id=detail.default_render_id,
@@ -195,11 +199,12 @@ async def get_book(
                 title=c.chapter.title,
                 group_title=c.chapter.group_title,
                 char_count=c.chapter.char_count,
+                selected=selected,
                 status=c.audio.status if c.audio else None,
                 duration_ms=c.audio.duration_ms if c.audio else None,
                 chapter_key=c.audio.chapter_key if c.audio else None,
             )
-            for c in detail.chapters
+            for c, selected in zip(detail.chapters, selection, strict=True)
         ],
         renders=[
             BookRender(

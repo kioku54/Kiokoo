@@ -123,7 +123,7 @@ async def test_login_ok(
     assert pair["token_type"] == "bearer"
     assert pair["expires_in"] == 15 * 60
     device_id = uuid.UUID(pair["device_id"])
-    assert tokens.parse_refresh_token(pair["refresh_token"])[0] == device_id
+    assert pair["refresh_token"].split(".")[0] == str(device_id)
     expires = datetime.fromisoformat(pair["refresh_expires_at"])
     assert abs(expires - (datetime.now(UTC) + timedelta(days=30))) < timedelta(minutes=1)
 

@@ -34,13 +34,20 @@ the affected chapters stale (expected; there is no normalizer version).
    with the 16k-character licence chapter; Standard Ebooks have Imprint / Colophon /
    Uncopyright. Chapters follow the TOC by design, so the parser keeps them; suggest marking such
    chapters (EPUB landmarks / `epub:type` frontmatter/backmatter, known titles) as *skipped by
-   default* in the review screen.
+   default* in the review screen. **Done (title heuristic):** `GET /books/{id}` chapters carry
+   `selected`, false for front/back matter (`backend/app/ingest/matter.py`).
 2. **Hán characters** (477 segments in Chinh phụ ngâm, some in Hoàng Lê, Cung oán) are sent to the
    TTS engine, which cannot read them. Suggest dropping segments that are only CJK for a
-   Vietnamese voice (or reading the Hán-Việt line next to them only).
+   Vietnamese voice (or reading the Hán-Việt line next to them only). **Done:** CJK never
+   reaches `text_tts` for Vietnamese books; a `reading (漢字)` gloss is dropped silently, other
+   Hán text is dropped with one `textnorm.cjk_dropped` warning per chapter
+   (`backend/app/textnorm/cjk.py`). Hán-only lines have nothing to read, so they produce no
+   segment (and are not shown in read-along either).
 3. **Legal document numbers** `51/2001/QH10`, `29/2000/PL-UBTVQH` become
    `năm mươi mốt/hai nghìn không trăm linh một/QH mười` (slash and acronym left). Needs a rule
    for chained `a/b/XX` numbers (read `trên` or pause) plus lexicon entries for `QH`, `UBTVQH`, `PL`.
+   **Done:** read `số <n>, năm <year>, <code spelled>` (`51/2001/QH10` → `số năm mươi mốt, năm
+   hai nghìn không trăm linh một, quy hát mười`), see `backend/app/textnorm/legal.py`.
 4. **Hyphenated old orthography** (`xã-hội`, `tàn-phá`, `Bắc-hà`): 5,602 of 29,552 segments
    contain `letter-letter` hyphens. Check how the engine handles them; if it pauses or reads the
    hyphen, replace hyphens between two Vietnamese syllables with a space in `text_tts`.

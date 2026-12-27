@@ -11,8 +11,8 @@
 | 500 + idx  | ``stale`` chapters after text edits              | only when nothing else waits |
 
 ``assemble_chapter`` and ``send_push`` inherit the priority of their chapter. Jobs outside the
-table (``parse_book``, ``delete_objects``) use the two extra levels below. Every priority in
-the codebase must come from this module.
+table (``parse_book``, ``resegment_book``, ``delete_objects``) use the extra levels below.
+Every priority in the codebase must come from this module.
 """
 
 VOICE_PREVIEW = 0
@@ -25,6 +25,9 @@ STALE_BASE = 500
 
 # Not in the architecture table:
 PARSE_BOOK = OPEN_CHAPTER  # the user is waiting for the review screen
+# Resegment after a lexicon edit: after the assembly of chapters someone is about to hear
+# (levels <= 10), before background assembly (100 + idx). Its output is only ``stale`` work.
+RESEGMENT_BOOK = 50
 MAINTENANCE = 1000  # cleanup (delete_objects): after everything else
 
 LOOKAHEAD_CHAPTERS = 2

@@ -83,6 +83,10 @@ class BookChapter(BaseModel):
     title: str
     group_title: str | None
     char_count: int | None
+    selected: bool = Field(
+        description="Review-screen default: false for front/back matter (cover, title page, "
+        "copyright/licence, colophon, table of contents, about-this-ebook pages)"
+    )
     status: ChapterAudioStatus | None = Field(description="In the default render; null if none")
     duration_ms: int | None
     chapter_key: str | None

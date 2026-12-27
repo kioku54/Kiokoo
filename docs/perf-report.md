@@ -241,9 +241,14 @@ The `jobs` table is never pruned, so done history grows with every render (R5).
    pre-filter over `chapters.text` is cheap. Separately, make segmenting faster: `_Fitter.pack` normalizes
    every growing candidate again, so normalize each sentence once and add up lengths. Expected gain is
    2–3× on `build_segments`. Today a global edit can block an API request for minutes.
+   *Follow-up:* lexicon edits now return 202 and queue a `resegment_book` job per affected book
+   (global edits pre-filter on the changed terms); `PATCH /books/{id}` still resegments inline
+   (one book), and `_Fitter.pack` is unchanged.
 2. **Make assembly cheaper.** (a) Measure loudness with `ebur128=peak=true` (4.1 s rather than 22.6 s on
    21 min) and feed the measured I/LRA/TP into `loudnorm` pass 2 in linear mode. This takes about 18 s off
-   every 21-minute chapter and about 30% off time-to-first-listen. (b) Stream segment downloads to disk
+   every 21-minute chapter and about 30% off time-to-first-listen. *Follow-up:* done
+   (`app/audio/loudnorm.py`); on a 5-minute synthetic chapter on a contended host the measurement
+   took 36 s instead of 111 s and agreed with `loudnorm` within 0.1 LU (I) and 0.2 LU (LRA). (b) Stream segment downloads to disk
    rather than holding all WAV bytes, which removes the remaining ~330 MiB for 2-hour chapters. (c) Write
    the temp file as PCM16, or pipe PCM straight to ffmpeg, to halve the 675 MiB temp file. (d) If the
    assemble role has spare cores, allow 2 concurrent assemblies.

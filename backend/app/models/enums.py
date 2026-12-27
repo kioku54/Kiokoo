@@ -57,3 +57,4 @@ class JobKind(StrEnum):
     VOICE_PREVIEW = "voice_preview"
     SEND_PUSH = "send_push"
     DELETE_OBJECTS = "delete_objects"  # G11: delete a book's MinIO prefix in the background
+    RESEGMENT_BOOK = "resegment_book"  # recompute a book's segments after a lexicon edit

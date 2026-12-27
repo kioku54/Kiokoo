@@ -48,6 +48,17 @@ def test_totp_window() -> None:
     assert not totp.verify_totp(secret, gen.at(now + timedelta(seconds=90)), at=now)
 
 
+def test_totp_match_step() -> None:
+    secret = totp.generate_secret()
+    now = datetime(2026, 12, 25, 12, 0, 0, tzinfo=UTC)
+    gen = TOTP(secret)
+    step = int(now.timestamp()) // 30
+    assert totp.match_totp_step(secret, gen.at(now), at=now) == step
+    assert totp.match_totp_step(secret, gen.at(now - timedelta(seconds=30)), at=now) == step - 1
+    assert totp.match_totp_step(secret, gen.at(now + timedelta(seconds=30)), at=now) == step + 1
+    assert totp.match_totp_step(secret, gen.at(now - timedelta(seconds=90)), at=now) is None
+
+
 @pytest.mark.parametrize("code", ["", "12345", "1234567", "abcdef", "١٢٣٤٥٦"])
 def test_totp_rejects_malformed_codes(code: str) -> None:
     assert not totp.verify_totp(totp.generate_secret(), code)
@@ -132,8 +143,11 @@ def test_access_token_rejects_alg_none() -> None:
 def test_refresh_token_roundtrip() -> None:
     device_id = uuid.uuid4()
     secret = tokens.new_refresh_secret()
-    token = tokens.format_refresh_token(device_id, secret)
-    assert tokens.parse_refresh_token(token) == (device_id, secret)
+    token = tokens.format_refresh_token(device_id, secret, key=SECRET)
+    assert token.count(".") == 2
+    assert tokens.parse_refresh_token(token, key=SECRET) == tokens.RefreshToken(
+        device_id, secret, signed=True
+    )
     stored = tokens.hash_refresh_secret(secret)
     assert len(stored) == 64 and secret not in stored
     assert tokens.refresh_secret_matches(secret, stored)
@@ -142,6 +156,8 @@ def test_refresh_token_roundtrip() -> None:
 
 GOOD_ID = "0b6f2a39-6a1e-4c55-9a4e-2f7f1e3f9b10"
 GOOD_SECRET = "A" * 43
+GOOD_TOKEN = tokens.format_refresh_token(uuid.UUID(GOOD_ID), GOOD_SECRET, key=SECRET)
+GOOD_MAC = GOOD_TOKEN.rsplit(".", 1)[1]
 
 
 @pytest.mark.parametrize(
@@ -159,16 +175,26 @@ GOOD_SECRET = "A" * 43
         f"{GOOD_ID}.{GOOD_SECRET}A",
         f"{GOOD_ID}.{GOOD_SECRET[:-1]}=",
         f"{GOOD_ID}.{GOOD_SECRET}.extra",
+        f"{GOOD_ID}.{GOOD_SECRET}.",
+        f"{GOOD_ID}.{GOOD_SECRET}.{GOOD_MAC}.x",
         f"{GOOD_ID}.{GOOD_SECRET[:-1]}é",
+        f"{GOOD_ID}.{'B' * 43}.{GOOD_MAC}",  # MAC of another secret
+        f"{uuid.uuid4()}.{GOOD_SECRET}.{GOOD_MAC}",  # MAC of another device
+        tokens.format_refresh_token(uuid.UUID(GOOD_ID), GOOD_SECRET, key="other-key"),
     ],
 )
 def test_parse_refresh_token_malformed(token: str) -> None:
     with pytest.raises(tokens.InvalidTokenError):
-        tokens.parse_refresh_token(token)
+        tokens.parse_refresh_token(token, key=SECRET)
 
 
 def test_parse_refresh_token_good() -> None:
-    assert tokens.parse_refresh_token(f"{GOOD_ID}.{GOOD_SECRET}") == (
-        uuid.UUID(GOOD_ID),
-        GOOD_SECRET,
+    assert tokens.parse_refresh_token(GOOD_TOKEN, key=SECRET) == tokens.RefreshToken(
+        uuid.UUID(GOOD_ID), GOOD_SECRET, signed=True
+    )
+
+
+def test_parse_legacy_unsigned_refresh_token() -> None:
+    assert tokens.parse_refresh_token(f"{GOOD_ID}.{GOOD_SECRET}", key=SECRET) == (
+        tokens.RefreshToken(uuid.UUID(GOOD_ID), GOOD_SECRET, signed=False)
     )

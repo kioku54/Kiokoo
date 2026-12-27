@@ -9,7 +9,7 @@ import uuid
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 
-from sqlalchemy import func, select, update
+from sqlalchemy import func, or_, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.auth import passwords, ratelimit, tokens, totp
@@ -49,7 +49,9 @@ def _issue(settings: Settings, device: Device, refresh_secret: str, now: datetim
             now=now,
         ),
         access_expires_in=settings.access_token_ttl_s,
-        refresh_token=tokens.format_refresh_token(device.id, refresh_secret),
+        refresh_token=tokens.format_refresh_token(
+            device.id, refresh_secret, key=settings.jwt_secret.get_secret_value()
+        ),
         refresh_expires_at=device.refresh_expires_at,
     )
 
@@ -63,16 +65,41 @@ def _rotate(settings: Settings, device: Device, now: datetime) -> str:
     return secret
 
 
-def _credentials_ok(settings: Settings, user: User | None, password: str, code: str | None) -> bool:
+_NO_TOTP = -1  # "credentials ok, user has no TOTP": no step to consume
+
+
+def _check_credentials(
+    settings: Settings, user: User | None, password: str, code: str | None
+) -> int | None:
+    """None when the credentials are wrong; else the TOTP step to consume (``_NO_TOTP``)."""
     if user is None:
         passwords.burn_verify()
-        return False
+        return None
     if not passwords.verify_password(user.password_hash, password):
-        return False
+        return None
     if user.totp_secret is None:
-        return True
+        return _NO_TOTP
     secret = totp.decrypt_secret(user.totp_secret, settings.totp_encryption_key.get_secret_value())
-    return code is not None and totp.verify_totp(secret, code)
+    if code is None:
+        return None
+    return totp.match_totp_step(secret, code)
+
+
+async def _consume_totp_step(session: AsyncSession, user: User, step: int) -> bool:
+    """Record ``step`` as used; False if it (or a later step) was already used (replay).
+
+    A single conditional UPDATE, so two concurrent logins with the same code can't both win.
+    """
+    result = await session.execute(
+        update(User)
+        .where(
+            User.id == user.id,
+            or_(User.totp_last_step.is_(None), User.totp_last_step < step),
+        )
+        .values(totp_last_step=step)
+        .execution_options(synchronize_session=False)
+    )
+    return result.rowcount > 0  # pyright: ignore[reportAttributeAccessIssue]
 
 
 async def login(
@@ -98,7 +125,13 @@ async def login(
     user = (
         await session.execute(select(User).where(User.username == username))
     ).scalar_one_or_none()
-    if not _credentials_ok(settings, user, password, totp_code):
+    step = _check_credentials(settings, user, password, totp_code)
+    if step is not None and step != _NO_TOTP:
+        assert user is not None
+        if not await _consume_totp_step(session, user, step):
+            log.warning("totp_replay_rejected", ip=ip)
+            step = None
+    if step is None:
         await ratelimit.record_attempt(session, key, success=False)
         await session.commit()
         log.info("login_failed", ip=ip)
@@ -119,11 +152,17 @@ async def login(
 
 
 async def refresh(session: AsyncSession, settings: Settings, *, token: str, ip: str) -> TokenPair:
-    """Rotate the device's refresh token. A stale token revokes the device (reuse detection)."""
+    """Rotate the device's refresh token.
+
+    A stale but genuine (MAC-valid, so server-issued for this device) token revokes the device:
+    reuse detection. A token the server never issued is just refused, so knowing a device id
+    is not enough to get that device revoked.
+    """
     try:
-        device_id, secret = tokens.parse_refresh_token(token)
+        parsed = tokens.parse_refresh_token(token, key=settings.jwt_secret.get_secret_value())
     except tokens.InvalidTokenError as exc:
         raise AuthError("invalid_token") from exc
+    device_id, secret = parsed.device_id, parsed.secret
 
     # Row lock: concurrent refreshes of one device are serialised, so rotation is atomic.
     device = (
@@ -133,6 +172,10 @@ async def refresh(session: AsyncSession, settings: Settings, *, token: str, ip: 
         raise AuthError("invalid_token")
 
     if not tokens.refresh_secret_matches(secret, device.refresh_hash):
+        if not parsed.signed:
+            # Legacy unsigned token: a rotated-out one can't be told apart from a forgery.
+            log.info("refresh_token_stale_unsigned", device_id=str(device_id), ip=ip)
+            raise AuthError("invalid_token")
         device.revoked_at = func.now()
         device.push_token = None
         await session.commit()
