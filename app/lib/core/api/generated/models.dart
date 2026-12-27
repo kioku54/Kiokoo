@@ -15,6 +15,7 @@ class BookChapter {
     required this.title,
     required this.groupTitle,
     required this.charCount,
+    required this.selected,
     required this.status,
     required this.durationMs,
     required this.chapterKey,
@@ -26,6 +27,7 @@ class BookChapter {
     title: json['title'] as String,
     groupTitle: json['group_title'] == null ? null : json['group_title'] as String,
     charCount: json['char_count'] == null ? null : (json['char_count'] as num).toInt(),
+    selected: json['selected'] as bool,
     status: json['status'] == null ? null : ChapterAudioStatus.fromJson(json['status'] as String),
     durationMs: json['duration_ms'] == null ? null : (json['duration_ms'] as num).toInt(),
     chapterKey: json['chapter_key'] == null ? null : json['chapter_key'] as String,
@@ -41,6 +43,9 @@ class BookChapter {
 
   final int? charCount;
 
+  /// Review-screen default: false for front/back matter (cover, title page, copyright/licence, colophon, table of contents, about-this-ebook pages)
+  final bool selected;
+
   /// In the default render; null if none
   final ChapterAudioStatus? status;
 
@@ -54,6 +59,7 @@ class BookChapter {
     'title': title,
     'group_title': groupTitle,
     'char_count': charCount,
+    'selected': selected,
     'status': status == null ? null : status!.toJson(),
     'duration_ms': durationMs,
     'chapter_key': chapterKey,
@@ -242,25 +248,44 @@ enum BookFormat {
 
 @immutable
 class BookInitRequest {
-  const BookInitRequest({required this.sha256, required this.filename, required this.sizeBytes});
+  const BookInitRequest({
+    required this.sha256,
+    required this.filename,
+    required this.sizeBytes,
+    this.contentType,
+    this.explicitNulls = const {},
+  });
 
   factory BookInitRequest.fromJson(Map<String, dynamic> json) => BookInitRequest(
     sha256: json['sha256'] as String,
     filename: json['filename'] as String,
     sizeBytes: (json['size_bytes'] as num).toInt(),
+    contentType: json['content_type'] == null ? null : json['content_type'] as String,
   );
 
   /// sha256 of the file, hex
   final String sha256;
 
+  /// The extension (.epub, .pdf, .txt) gives the format
   final String filename;
 
   final int sizeBytes;
+
+  /// MIME type, used only when the file name has no known extension
+  final String? contentType;
+
+  /// JSON names of optional fields to send as an explicit `null` (PATCH: clear
+  /// the field). Other optional fields that are null are left out of [toJson].
+  final Set<String> explicitNulls;
 
   Map<String, dynamic> toJson() => <String, dynamic>{
     'sha256': sha256,
     'filename': filename,
     'size_bytes': sizeBytes,
+    if (contentType != null)
+      'content_type': contentType!
+    else if (explicitNulls.contains('content_type'))
+      'content_type': null,
   };
 
   @override
@@ -413,6 +438,34 @@ class BookOut {
 
   @override
   String toString() => 'BookOut(…)';
+}
+
+@immutable
+class BookPreviewOut {
+  const BookPreviewOut({required this.bookId, required this.format, required this.chapters});
+
+  factory BookPreviewOut.fromJson(Map<String, dynamic> json) => BookPreviewOut(
+    bookId: json['book_id'] as String,
+    format: BookFormat.fromJson(json['format'] as String),
+    chapters: (json['chapters'] as List<dynamic>)
+        .map((e) => ChapterPreviewOut.fromJson(e as Map<String, dynamic>))
+        .toList(),
+  );
+
+  final String bookId;
+
+  final BookFormat format;
+
+  final List<ChapterPreviewOut> chapters;
+
+  Map<String, dynamic> toJson() => <String, dynamic>{
+    'book_id': bookId,
+    'format': format.toJson(),
+    'chapters': chapters.map((e) => e.toJson()).toList(),
+  };
+
+  @override
+  String toString() => 'BookPreviewOut(…)';
 }
 
 @immutable
@@ -762,6 +815,58 @@ class ChapterAudioUrls {
 }
 
 @immutable
+class ChapterPreviewOut {
+  const ChapterPreviewOut({
+    required this.id,
+    required this.idx,
+    required this.title,
+    required this.groupTitle,
+    required this.charCount,
+    required this.text,
+    required this.truncated,
+  });
+
+  factory ChapterPreviewOut.fromJson(Map<String, dynamic> json) => ChapterPreviewOut(
+    id: json['id'] as String,
+    idx: (json['idx'] as num).toInt(),
+    title: json['title'] as String,
+    groupTitle: json['group_title'] == null ? null : json['group_title'] as String,
+    charCount: json['char_count'] == null ? null : (json['char_count'] as num).toInt(),
+    text: json['text'] as String,
+    truncated: json['truncated'] as bool,
+  );
+
+  final String id;
+
+  final int idx;
+
+  final String title;
+
+  final String? groupTitle;
+
+  final int? charCount;
+
+  /// First characters of the display text; paragraphs split by \n
+  final String text;
+
+  /// The chapter has more text than shown
+  final bool truncated;
+
+  Map<String, dynamic> toJson() => <String, dynamic>{
+    'id': id,
+    'idx': idx,
+    'title': title,
+    'group_title': groupTitle,
+    'char_count': charCount,
+    'text': text,
+    'truncated': truncated,
+  };
+
+  @override
+  String toString() => 'ChapterPreviewOut(…)';
+}
+
+@immutable
 class ChapterPrioritized {
   const ChapterPrioritized({
     required this.status,
@@ -1000,6 +1105,114 @@ class EtaRangeOut {
   String toString() => 'EtaRangeOut(…)';
 }
 
+/// Metadata Open Library has for the ISBN. Never applied automatically: send the fields
+/// the user accepts to ``PATCH /books/{id}`` (same names and limits).
+@immutable
+class IsbnSuggestion {
+  const IsbnSuggestion({
+    required this.isbn,
+    required this.title,
+    required this.authors,
+    required this.publisher,
+    required this.publishedYear,
+    required this.language,
+    required this.description,
+    required this.series,
+    required this.tags,
+    required this.coverUrl,
+    required this.sourceUrl,
+  });
+
+  factory IsbnSuggestion.fromJson(Map<String, dynamic> json) => IsbnSuggestion(
+    isbn: json['isbn'] as String,
+    title: json['title'] == null ? null : json['title'] as String,
+    authors: (json['authors'] as List<dynamic>).map((e) => e as String).toList(),
+    publisher: json['publisher'] == null ? null : json['publisher'] as String,
+    publishedYear: json['published_year'] == null ? null : (json['published_year'] as num).toInt(),
+    language: json['language'] == null ? null : json['language'] as String,
+    description: json['description'] == null ? null : json['description'] as String,
+    series: json['series'] == null ? null : json['series'] as String,
+    tags: (json['tags'] as List<dynamic>).map((e) => e as String).toList(),
+    coverUrl: json['cover_url'] == null ? null : json['cover_url'] as String,
+    sourceUrl: json['source_url'] as String,
+  );
+
+  /// ISBN-13
+  final String isbn;
+
+  final String? title;
+
+  final List<String> authors;
+
+  final String? publisher;
+
+  final int? publishedYear;
+
+  final String? language;
+
+  final String? description;
+
+  final String? series;
+
+  final List<String> tags;
+
+  /// Open Library cover image (download to apply)
+  final String? coverUrl;
+
+  final String sourceUrl;
+
+  Map<String, dynamic> toJson() => <String, dynamic>{
+    'isbn': isbn,
+    'title': title,
+    'authors': authors,
+    'publisher': publisher,
+    'published_year': publishedYear,
+    'language': language,
+    'description': description,
+    'series': series,
+    'tags': tags,
+    'cover_url': coverUrl,
+    'source_url': sourceUrl,
+  };
+
+  @override
+  String toString() => 'IsbnSuggestion(…)';
+}
+
+@immutable
+class IsbnSuggestionsOut {
+  const IsbnSuggestionsOut({
+    required this.isbn,
+    this.source = 'openlibrary',
+    required this.suggestion,
+  });
+
+  factory IsbnSuggestionsOut.fromJson(Map<String, dynamic> json) => IsbnSuggestionsOut(
+    isbn: json['isbn'] as String,
+    source: json['source'] == null ? 'openlibrary' : json['source'] as String,
+    suggestion: json['suggestion'] == null
+        ? null
+        : IsbnSuggestion.fromJson(json['suggestion'] as Map<String, dynamic>),
+  );
+
+  /// The ISBN looked up, normalised to ISBN-13
+  final String isbn;
+
+  final String source;
+
+  /// null: Open Library does not know it
+  final IsbnSuggestion? suggestion;
+
+  Map<String, dynamic> toJson() => <String, dynamic>{
+    'isbn': isbn,
+    'source': source,
+    'suggestion': suggestion == null ? null : suggestion!.toJson(),
+  };
+
+  @override
+  String toString() => 'IsbnSuggestionsOut(…)';
+}
+
 @immutable
 class LexiconEntry {
   const LexiconEntry({required this.term, required this.spoken});
@@ -1080,8 +1293,7 @@ class LexiconPutResponse {
   const LexiconPutResponse({
     required this.bookId,
     required this.entries,
-    required this.booksResegmented,
-    required this.chaptersStale,
+    required this.booksQueued,
   });
 
   factory LexiconPutResponse.fromJson(Map<String, dynamic> json) => LexiconPutResponse(
@@ -1089,25 +1301,20 @@ class LexiconPutResponse {
     entries: (json['entries'] as List<dynamic>)
         .map((e) => LexiconEntry.fromJson(e as Map<String, dynamic>))
         .toList(),
-    booksResegmented: (json['books_resegmented'] as num).toInt(),
-    chaptersStale: (json['chapters_stale'] as num).toInt(),
+    booksQueued: (json['books_queued'] as num).toInt(),
   );
 
   final String? bookId;
 
   final List<LexiconEntry> entries;
 
-  /// Books whose segments were recomputed
-  final int booksResegmented;
-
-  /// Rendered chapters queued for re-rendering
-  final int chaptersStale;
+  /// Books queued for a background resegment; a ``book_resegmented`` event follows for each, then affected rendered chapters are re-rendered
+  final int booksQueued;
 
   Map<String, dynamic> toJson() => <String, dynamic>{
     'book_id': bookId,
     'entries': entries.map((e) => e.toJson()).toList(),
-    'books_resegmented': booksResegmented,
-    'chapters_stale': chaptersStale,
+    'books_queued': booksQueued,
   };
 
   @override

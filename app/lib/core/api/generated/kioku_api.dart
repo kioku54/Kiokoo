@@ -175,7 +175,8 @@ class BooksApi {
   ///
   /// Start an upload. 201 with a presigned PUT for a new book (status ``uploading``); 200
   /// with the existing book for a known sha256 (``upload`` is null, or a fresh URL if that
-  /// book is still ``uploading``). 413 above the size limit, 415 for non-EPUB names.
+  /// book is still ``uploading``). EPUB, PDF (with a text layer) and TXT are accepted, by file
+  /// extension, else ``content_type``. 413 above the size limit, 415 for other formats.
   ///
   /// `POST /api/v1/books/init` (`books_init`).
   Future<BookInitResponse> init({required BookInitRequest body, CancelToken? cancelToken}) async {
@@ -186,6 +187,28 @@ class BooksApi {
       cancelToken: cancelToken,
     );
     return BookInitResponse.fromJson(response.data as Map<String, dynamic>);
+  }
+
+  /// Isbn Suggestions
+  ///
+  /// Metadata suggestions from Open Library for an ISBN (suggest-only: nothing is saved).
+  /// 422 ``isbn_missing`` (no ISBN given and none in the book) or ``invalid_isbn`` (bad
+  /// checksum); 503 ``isbn_lookup_disabled`` / ``isbn_lookup_unavailable``.
+  ///
+  /// `GET /api/v1/books/{book_id}/isbn-suggestions` (`books_isbn_suggestions`).
+  Future<IsbnSuggestionsOut> isbnSuggestions({
+    required String bookId,
+    String? isbn,
+    CancelToken? cancelToken,
+  }) async {
+    final query = <String, dynamic>{if (isbn != null) 'isbn': isbn};
+    final response = await _dio.request<Object?>(
+      '/api/v1/books/${Uri.encodeComponent(bookId)}/isbn-suggestions',
+      queryParameters: query,
+      options: Options(method: 'GET'),
+      cancelToken: cancelToken,
+    );
+    return IsbnSuggestionsOut.fromJson(response.data as Map<String, dynamic>);
   }
 
   /// List Books
@@ -217,6 +240,27 @@ class BooksApi {
     return (response.data as List<dynamic>)
         .map((e) => LibraryBook.fromJson(e as Map<String, dynamic>))
         .toList();
+  }
+
+  /// Preview Book
+  ///
+  /// The beginning of every chapter's text, to check the extraction (PDF and TXT especially)
+  /// before confirming. The full text of one chapter is at ``GET /chapters/{id}/text``.
+  ///
+  /// `GET /api/v1/books/{book_id}/preview` (`books_preview`).
+  Future<BookPreviewOut> preview({
+    required String bookId,
+    int? chars,
+    CancelToken? cancelToken,
+  }) async {
+    final query = <String, dynamic>{if (chars != null) 'chars': chars};
+    final response = await _dio.request<Object?>(
+      '/api/v1/books/${Uri.encodeComponent(bookId)}/preview',
+      queryParameters: query,
+      options: Options(method: 'GET'),
+      cancelToken: cancelToken,
+    );
+    return BookPreviewOut.fromJson(response.data as Map<String, dynamic>);
   }
 
   /// Set Cover
@@ -404,9 +448,10 @@ class LexiconApi {
   ///
   /// Replace the entries of one scope (a book, or global when ``book_id`` is null).
   ///
-  /// The affected books are resegmented in the same request: rendered chapters whose text
-  /// changed become ``stale`` and are re-rendered at low priority. A global edit touches every
-  /// book in review or ready, so it can take a few seconds on a large library.
+  /// The entries are saved at once; the affected books (the book, or for a global edit every
+  /// book in review or ready whose text mentions a changed term) are resegmented by a
+  /// background job. Each emits ``book_resegmented`` when done; rendered chapters whose text
+  /// changed become ``stale`` and are re-rendered at low priority.
   ///
   /// `PUT /api/v1/lexicon` (`lexicon_put`).
   Future<LexiconPutResponse> put({required LexiconPut body, CancelToken? cancelToken}) async {

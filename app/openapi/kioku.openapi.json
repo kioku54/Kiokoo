@@ -330,7 +330,7 @@
           "books"
         ],
         "summary": "Init Book",
-        "description": "Start an upload. 201 with a presigned PUT for a new book (status ``uploading``); 200\nwith the existing book for a known sha256 (``upload`` is null, or a fresh URL if that\nbook is still ``uploading``). 413 above the size limit, 415 for non-EPUB names.",
+        "description": "Start an upload. 201 with a presigned PUT for a new book (status ``uploading``); 200\nwith the existing book for a known sha256 (``upload`` is null, or a fresh URL if that\nbook is still ``uploading``). EPUB, PDF (with a text layer) and TXT are accepted, by file\nextension, else ``content_type``. 413 above the size limit, 415 for other formats.",
         "operationId": "books_init",
         "requestBody": {
           "content": {
@@ -838,6 +838,187 @@
                 }
               }
             }
+          }
+        }
+      }
+    },
+    "/api/v1/books/{book_id}/preview": {
+      "get": {
+        "tags": [
+          "books"
+        ],
+        "summary": "Preview Book",
+        "description": "The beginning of every chapter's text, to check the extraction (PDF and TXT especially)\nbefore confirming. The full text of one chapter is at ``GET /chapters/{id}/text``.",
+        "operationId": "books_preview",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "book_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Book Id"
+            }
+          },
+          {
+            "name": "chars",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "maximum": 5000,
+              "minimum": 50,
+              "description": "Characters per chapter",
+              "default": 600,
+              "title": "Chars"
+            },
+            "description": "Characters per chapter"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BookPreviewOut"
+                }
+              }
+            }
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/books/{book_id}/isbn-suggestions": {
+      "get": {
+        "tags": [
+          "books"
+        ],
+        "summary": "Isbn Suggestions",
+        "description": "Metadata suggestions from Open Library for an ISBN (suggest-only: nothing is saved).\n422 ``isbn_missing`` (no ISBN given and none in the book) or ``invalid_isbn`` (bad\nchecksum); 503 ``isbn_lookup_disabled`` / ``isbn_lookup_unavailable``.",
+        "operationId": "books_isbn_suggestions",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "book_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Book Id"
+            }
+          },
+          {
+            "name": "isbn",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "maxLength": 32
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "ISBN to look up; default: the book's",
+              "title": "Isbn"
+            },
+            "description": "ISBN to look up; default: the book's"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/IsbnSuggestionsOut"
+                }
+              }
+            }
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Service Unavailable"
           }
         }
       }
@@ -2262,7 +2443,7 @@
           "lexicon"
         ],
         "summary": "Put Lexicon",
-        "description": "Replace the entries of one scope (a book, or global when ``book_id`` is null).\n\nThe affected books are resegmented in the same request: rendered chapters whose text\nchanged become ``stale`` and are re-rendered at low priority. A global edit touches every\nbook in review or ready, so it can take a few seconds on a large library.",
+        "description": "Replace the entries of one scope (a book, or global when ``book_id`` is null).\n\nThe entries are saved at once; the affected books (the book, or for a global edit every\nbook in review or ready whose text mentions a changed term) are resegmented by a\nbackground job. Each emits ``book_resegmented`` when done; rendered chapters whose text\nchanged become ``stale`` and are re-rendered at low priority.",
         "operationId": "lexicon_put",
         "security": [
           {
@@ -2280,7 +2461,7 @@
           }
         },
         "responses": {
-          "200": {
+          "202": {
             "description": "Successful Response",
             "content": {
               "application/json": {
@@ -2624,6 +2805,11 @@
             ],
             "title": "Char Count"
           },
+          "selected": {
+            "type": "boolean",
+            "title": "Selected",
+            "description": "Review-screen default: false for front/back matter (cover, title page, copyright/licence, colophon, table of contents, about-this-ebook pages)"
+          },
           "status": {
             "anyOf": [
               {
@@ -2665,6 +2851,7 @@
           "title",
           "group_title",
           "char_count",
+          "selected",
           "status",
           "duration_ms",
           "chapter_key"
@@ -2933,6 +3120,7 @@
             "maxLength": 255,
             "minLength": 1,
             "title": "Filename",
+            "description": "The extension (.epub, .pdf, .txt) gives the format",
             "examples": [
               "truyen-kieu.epub"
             ]
@@ -2941,6 +3129,22 @@
             "type": "integer",
             "exclusiveMinimum": 0.0,
             "title": "Size Bytes"
+          },
+          "content_type": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 100
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Content Type",
+            "description": "MIME type, used only when the file name has no known extension",
+            "examples": [
+              "application/pdf"
+            ]
           }
         },
         "type": "object",
@@ -3170,6 +3374,32 @@
           "updated_at"
         ],
         "title": "BookOut"
+      },
+      "BookPreviewOut": {
+        "properties": {
+          "book_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Book Id"
+          },
+          "format": {
+            "$ref": "#/components/schemas/BookFormat"
+          },
+          "chapters": {
+            "items": {
+              "$ref": "#/components/schemas/ChapterPreviewOut"
+            },
+            "type": "array",
+            "title": "Chapters"
+          }
+        },
+        "type": "object",
+        "required": [
+          "book_id",
+          "format",
+          "chapters"
+        ],
+        "title": "BookPreviewOut"
       },
       "BookRender": {
         "properties": {
@@ -3547,6 +3777,66 @@
         ],
         "title": "ChapterAudioUrls"
       },
+      "ChapterPreviewOut": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Id"
+          },
+          "idx": {
+            "type": "integer",
+            "title": "Idx"
+          },
+          "title": {
+            "type": "string",
+            "title": "Title"
+          },
+          "group_title": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Group Title"
+          },
+          "char_count": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Char Count"
+          },
+          "text": {
+            "type": "string",
+            "title": "Text",
+            "description": "First characters of the display text; paragraphs split by \\n"
+          },
+          "truncated": {
+            "type": "boolean",
+            "title": "Truncated",
+            "description": "The chapter has more text than shown"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "idx",
+          "title",
+          "group_title",
+          "char_count",
+          "text",
+          "truncated"
+        ],
+        "title": "ChapterPreviewOut"
+      },
       "ChapterPrioritized": {
         "properties": {
           "status": {
@@ -3775,6 +4065,159 @@
         "type": "object",
         "title": "HTTPValidationError"
       },
+      "IsbnSuggestion": {
+        "properties": {
+          "isbn": {
+            "type": "string",
+            "title": "Isbn",
+            "description": "ISBN-13"
+          },
+          "title": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Title"
+          },
+          "authors": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Authors"
+          },
+          "publisher": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Publisher"
+          },
+          "published_year": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Published Year"
+          },
+          "language": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Language"
+          },
+          "description": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Description"
+          },
+          "series": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Series"
+          },
+          "tags": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Tags"
+          },
+          "cover_url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cover Url",
+            "description": "Open Library cover image (download to apply)"
+          },
+          "source_url": {
+            "type": "string",
+            "title": "Source Url"
+          }
+        },
+        "type": "object",
+        "required": [
+          "isbn",
+          "title",
+          "authors",
+          "publisher",
+          "published_year",
+          "language",
+          "description",
+          "series",
+          "tags",
+          "cover_url",
+          "source_url"
+        ],
+        "title": "IsbnSuggestion",
+        "description": "Metadata Open Library has for the ISBN. Never applied automatically: send the fields\nthe user accepts to ``PATCH /books/{id}`` (same names and limits)."
+      },
+      "IsbnSuggestionsOut": {
+        "properties": {
+          "isbn": {
+            "type": "string",
+            "title": "Isbn",
+            "description": "The ISBN looked up, normalised to ISBN-13"
+          },
+          "source": {
+            "type": "string",
+            "const": "openlibrary",
+            "title": "Source",
+            "default": "openlibrary"
+          },
+          "suggestion": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/IsbnSuggestion"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "null: Open Library does not know it"
+          }
+        },
+        "type": "object",
+        "required": [
+          "isbn",
+          "suggestion"
+        ],
+        "title": "IsbnSuggestionsOut"
+      },
       "LexiconEntry": {
         "properties": {
           "term": {
@@ -3878,23 +4321,17 @@
             "type": "array",
             "title": "Entries"
           },
-          "books_resegmented": {
+          "books_queued": {
             "type": "integer",
-            "title": "Books Resegmented",
-            "description": "Books whose segments were recomputed"
-          },
-          "chapters_stale": {
-            "type": "integer",
-            "title": "Chapters Stale",
-            "description": "Rendered chapters queued for re-rendering"
+            "title": "Books Queued",
+            "description": "Books queued for a background resegment; a ``book_resegmented`` event follows for each, then affected rendered chapters are re-rendered"
           }
         },
         "type": "object",
         "required": [
           "book_id",
           "entries",
-          "books_resegmented",
-          "chapters_stale"
+          "books_queued"
         ],
         "title": "LexiconPutResponse"
       },
