@@ -26,6 +26,7 @@ Semantics:
 
 from __future__ import annotations
 
+import re
 from typing import Any
 
 from pydantic import BaseModel, Field
@@ -82,6 +83,33 @@ class SynthRequestError(Exception):
 ENGINE_MISMATCH = "engine_mismatch"
 VOICE_UNAVAILABLE = "voice_unavailable"
 INVALID_REQUEST = "invalid_request"
+# Hosted engines (ElevenLabs): the account's credits are used up / the API key is missing or
+# invalid. Never retryable: the render fails visibly until the user fixes the account.
+QUOTA_EXCEEDED = "quota_exceeded"
+AUTH_FAILED = "auth_failed"
+# The engine's backend stayed unavailable (429/5xx/network) after the engine's own retries.
+ENGINE_UNAVAILABLE = "engine_unavailable"
+
+# Codes worth showing to the user when a render stops (see app.processing.status).
+REQUEST_ERROR_CODES = (
+    ENGINE_MISMATCH,
+    VOICE_UNAVAILABLE,
+    INVALID_REQUEST,
+    QUOTA_EXCEEDED,
+    AUTH_FAILED,
+    ENGINE_UNAVAILABLE,
+)
+
+_LEADING_CODE = re.compile(r"^(?:[A-Za-z]+: )?([a-z_]+):")
+
+
+def leading_error_code(text: str | None) -> str | None:
+    """The request error code an error message starts with, after an optional exception name
+    (``"PermanentJobError: quota_exceeded: ..."`` -> ``quota_exceeded``); None if unknown."""
+    match = _LEADING_CODE.match(text or "")
+    code = match.group(1) if match else None
+    return code if code in REQUEST_ERROR_CODES else None
+
 
 # Per-item error codes (``ItemResult.error`` starts with one of these).
 ANOMALOUS_DURATION = "anomalous_duration"

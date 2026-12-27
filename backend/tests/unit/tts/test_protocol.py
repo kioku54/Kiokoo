@@ -3,7 +3,7 @@ from __future__ import annotations
 import pytest
 from pydantic import ValidationError
 
-from app.tts.protocol import ItemResult, SynthRequest, SynthResponse
+from app.tts.protocol import ItemResult, SynthRequest, SynthResponse, leading_error_code
 
 REQUEST_JSON = {
     "engine": "fake",
@@ -62,3 +62,25 @@ def test_unknown_fields_are_ignored() -> None:
 def test_rejects_invalid_requests(patch: dict[str, object]) -> None:
     with pytest.raises(ValidationError):
         SynthRequest.model_validate({**REQUEST_JSON, **patch})
+
+
+@pytest.mark.parametrize(
+    "text,code",
+    [
+        (
+            "PermanentJobError: quota_exceeded: TTS endpoint rejected the request: ...",
+            "quota_exceeded",
+        ),
+        ("auth_failed: ElevenLabs refused the API key", "auth_failed"),
+        (
+            "EndpointUnavailable: engine_unavailable: TTS endpoint unavailable for 600s",
+            "engine_unavailable",
+        ),
+        ("PermanentJobError: TTS endpoint rejected the request: HTTP 400", None),
+        ("RuntimeError: boom", None),
+        ("not_a_code: x", None),
+        (None, None),
+    ],
+)
+def test_leading_error_code(text: str | None, code: str | None) -> None:
+    assert leading_error_code(text) == code

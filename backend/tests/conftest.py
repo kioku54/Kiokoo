@@ -6,6 +6,7 @@ Docker is not reachable.
 """
 
 import asyncio
+import os
 import uuid
 from collections.abc import AsyncIterator, Iterator
 from functools import cache
@@ -14,6 +15,7 @@ from pathlib import Path
 import pytest
 from alembic import command
 from alembic.config import Config
+from dotenv import dotenv_values
 from sqlalchemy import make_url, text
 from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession, async_sessionmaker
 
@@ -26,6 +28,24 @@ POSTGRES_IMAGE = "postgres:17"
 MINIO_IMAGE = "ghcr.io/coollabsio/minio:RELEASE.2025-10-15T17-29-55Z"
 TEST_BUCKET = "audiobook"
 BACKEND_DIR = Path(__file__).resolve().parents[1]
+
+# Never let a real ElevenLabs key (shell or backend/.env) reach the test run: settings built
+# anywhere in the suite see "not configured" (the environment beats .env, and an empty value
+# means None). Only the opt-in live test (tests/live, `make test-live`) gets the real key,
+# through the `elevenlabs_live_key` fixture.
+_LIVE_ELEVENLABS_KEY = (
+    os.environ.get("ELEVENLABS_API_KEY")
+    or dotenv_values(BACKEND_DIR / ".env").get("ELEVENLABS_API_KEY")
+    or ""
+).strip()
+os.environ["ELEVENLABS_API_KEY"] = ""
+
+
+@pytest.fixture
+def elevenlabs_live_key() -> str:
+    if not _LIVE_ELEVENLABS_KEY:
+        pytest.skip("ELEVENLABS_API_KEY is not set (environment or backend/.env)")
+    return _LIVE_ELEVENLABS_KEY
 
 
 @cache

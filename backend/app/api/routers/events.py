@@ -85,7 +85,7 @@ SSE_HEADERS = {
         200: {
             "content": {"text/event-stream": {"schema": {"type": "string"}}},
             "description": "Event stream: progress, chapter_ready, eta, book_ready_for_review, "
-            "book_done, book_failed, resync",
+            "book_done, book_failed, render_failed, resync",
         },
         **error_responses(401, 503),
     },

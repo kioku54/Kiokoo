@@ -47,6 +47,7 @@ from app.models import (
     JobStatus,
     PlaybackProgress,
     Render,
+    Segment,
     Voice,
 )
 from app.render import service as renders
@@ -318,6 +319,16 @@ class BookDetail:
     chapters: list[ChapterEntry]
     renders: list[RenderEntry]
     default_render_id: uuid.UUID | None
+    tts_chars: int  # characters a render of the whole book sends to the TTS engine
+
+
+def estimated_tts_credits(settings: Settings, tts_chars: int) -> dict[str, float]:
+    """Provider credits a full render would cost, per available engine (an upper bound:
+    segments already in the audio cache are not billed again)."""
+    return {
+        engine: round(tts_chars * settings.tts_credits_per_char.get(engine, 0.0), 1)
+        for engine in sorted(settings.tts_engine_versions)
+    }
 
 
 async def book_detail(session: AsyncSession, book_id: uuid.UUID) -> BookDetail:
@@ -342,11 +353,17 @@ async def book_detail(session: AsyncSession, book_id: uuid.UUID) -> BookDetail:
             .order_by(Chapter.idx)
         )
     ).all()
+    tts_chars = await session.scalar(
+        select(func.coalesce(func.sum(func.length(Segment.text_tts)), 0))
+        .join(Chapter, Chapter.id == Segment.chapter_id)
+        .where(Chapter.book_id == book_id)
+    )
     return BookDetail(
         book=book,
         chapters=[ChapterEntry(c, a) for c, a in chapter_rows],
         renders=[RenderEntry(r, name) for r, name in render_rows],
         default_render_id=default_id,
+        tts_chars=int(tts_chars or 0),
     )
 
 

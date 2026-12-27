@@ -79,6 +79,7 @@ missing=0
 for entry in \
   "fcm_service_account|0644|Firebase service account JSON (Firebase console > Service accounts)" \
   "tts_endpoint_api_key|0644|API key of the serverless TTS endpoint (RunPod/Modal)" \
+  "elevenlabs_api_key|0644|ElevenLabs API key (default TTS engine; elevenlabs.io > API keys)" \
   "offsite_s3_secret_key|0600|secret key of the off-site backup bucket"; do
   IFS='|' read -r name mode what <<< "$entry"
   path="$SECRETS_DIR/$name"

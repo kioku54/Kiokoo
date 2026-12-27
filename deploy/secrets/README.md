@@ -24,7 +24,8 @@ The script never overwrites a file. Values are written without a trailing newlin
 | `grafana_admin_password` | yes | grafana | User `admin` |
 | `backup_media_password` | yes | backup | rclone crypt password of the off-site media mirror. **Keep a copy off the server** |
 | `fcm_service_account` | **you** | worker | Firebase service account JSON (`send_push`) |
-| `tts_endpoint_api_key` | **you** | dispatcher | RunPod / Modal API key |
+| `tts_endpoint_api_key` | **you** | dispatcher | RunPod / Modal API key (GPU engines only; may stay empty) |
+| `elevenlabs_api_key` | **you** | dispatcher | ElevenLabs API key: the default TTS engine (voice "Nhật Phong"). Empty = not configured: renders with an ElevenLabs voice fail with `auth_failed` |
 | `offsite_s3_secret_key` | **you** | backup | Secret key of the off-site bucket (`OFFSITE_S3_ACCESS_KEY`) |
 
 Supply your own with, for example:
@@ -32,6 +33,7 @@ Supply your own with, for example:
 ```sh
 install -m 0644 ~/Downloads/firebase-adminsdk.json deploy/secrets/fcm_service_account
 printf '%s' 'rpa_XXXX' > deploy/secrets/tts_endpoint_api_key && chmod 0644 deploy/secrets/tts_endpoint_api_key
+printf '%s' 'sk_XXXX' > deploy/secrets/elevenlabs_api_key && chmod 0644 deploy/secrets/elevenlabs_api_key
 printf '%s' 'XXXX' > deploy/secrets/offsite_s3_secret_key && chmod 0600 deploy/secrets/offsite_s3_secret_key
 ```
 

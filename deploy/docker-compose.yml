@@ -161,7 +161,9 @@ services:
       resources:
         limits: {cpus: "2.0", memory: 2G}
 
-  # synth_chapter / voice_preview: drives the serverless TTS endpoint.
+  # synth_chapter / voice_preview: ElevenLabs voices are rendered here, in process (the
+  # default engine; book text is sent to ElevenLabs); other engines go to the serverless TTS
+  # endpoint (TTS_ENDPOINT_KIND).
   dispatcher:
     <<: *backend
     command: ["python", "-m", "app.jobs.worker", "--role", "dispatcher"]
@@ -171,9 +173,10 @@ services:
       - totp_encryption_key
       - s3_secret_key
       - tts_endpoint_api_key
+      - elevenlabs_api_key # /run/secrets/elevenlabs_api_key; empty file = not configured
     networks:
       - data
-      - egress # TTS endpoint
+      - egress # ElevenLabs API, TTS endpoint
     stop_grace_period: 40s
     healthcheck: *metrics-healthcheck
     deploy:
@@ -439,10 +442,12 @@ secrets:
   backup_media_password:
     file: ${SECRETS_DIR:-./secrets}/backup_media_password
   # Supplied by you (not generated): Firebase service account JSON, TTS endpoint API key,
-  # secret key of the off-site bucket.
+  # ElevenLabs API key, secret key of the off-site bucket.
   fcm_service_account:
     file: ${SECRETS_DIR:-./secrets}/fcm_service_account
   tts_endpoint_api_key:
     file: ${SECRETS_DIR:-./secrets}/tts_endpoint_api_key
+  elevenlabs_api_key:
+    file: ${SECRETS_DIR:-./secrets}/elevenlabs_api_key
   offsite_s3_secret_key:
     file: ${SECRETS_DIR:-./secrets}/offsite_s3_secret_key

@@ -26,6 +26,20 @@ class EngineError(RuntimeError):
     """Raised by an engine when synthesis or voice preparation fails."""
 
 
+class EngineRequestError(EngineError):
+    """A failure of the whole request, not of particular texts (API quota used up, bad API key,
+    provider down). The handler does not retry it item by item: it becomes a request-level
+    ``SynthRequestError`` with ``code`` (a ``app.tts.protocol`` request error code), so the
+    dispatcher waits (``retryable``) or fails the job visibly instead of turning every segment
+    into silence."""
+
+    def __init__(self, code: str, message: str, *, retryable: bool) -> None:
+        super().__init__(f"{code}: {message}")
+        self.code = code
+        self.message = message
+        self.retryable = retryable
+
+
 @dataclass(frozen=True, slots=True)
 class Voice:
     """A voice as the engine receives it.

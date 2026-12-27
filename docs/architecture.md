@@ -113,7 +113,38 @@ class TTSEngine(Protocol):
     def synthesize(self, texts: list[str], voice: VoiceState) -> list[np.ndarray]: ...
 ```
 
-**Candidate models** (all run offline)
+**Default engine: ElevenLabs (hosted API).** The GPU plan below is deferred: the default engine is
+ElevenLabs `eleven_v4` with the shared-library Vietnamese voice "Nhật Phong"
+(`voice_id` `6adFm46eyy74snVn6YrT`, seed 42), wrapped as `ElevenLabsEngine` (`app/tts/elevenlabs.py`,
+engine `elevenlabs`, version `1`, 24 kHz PCM, no cloning). The fake engine and the GPU endpoint
+clients stay, so a self-hosted engine can come back as a fallback.
+
+- **Where it runs**: in the dispatcher process, not on a GPU endpoint. `make_endpoint_client`
+  returns a `RoutingClient`: engines in `tts_inprocess_engines` (default `["elevenlabs"]`) go to
+  the `InProcessClient` (same `SynthHandler`: anomaly check, WAV encode, presigned PUT), the
+  others to the configured endpoint kind, created lazily. One request per segment, at most
+  `elevenlabs_max_concurrency` (3, the Starter plan's limit) at a time; 429/5xx are retried
+  with backoff honouring `Retry-After`.
+- **Privacy**: the text of every book rendered with an ElevenLabs voice is sent to ElevenLabs
+  (a third-party service). Use a self-hosted engine for books that must not leave the server.
+- **Cost**: ~0.4 credit per character of `text_tts` with `eleven_v4` (~66 ms of audio per
+  character, so a 9-hour book of ~500k characters is ~200k credits). `GET /books/{id}` returns
+  `tts_chars` and `estimated_tts_credits` per engine (`tts_credits_per_char`) so the app shows
+  the cost before confirming. Billed credits (`character-cost` header) are counted in the
+  Prometheus counter `kioku_tts_credits_total{engine,model}`.
+- **Never paying twice**: segments are content-addressed and cached in MinIO as before; in
+  addition the engine keeps recent audio in an in-memory LRU (`elevenlabs_cache_mb`) keyed by
+  everything the API sees, so the handler's item-by-item retry of a failed batch and a resend
+  after an upload error or a quota stop do not re-bill texts that already succeeded. Only the
+  anomaly re-render (`seed + 1`) is billed again, deliberately.
+- **Quota and auth**: credits used up (401/402 `quota_exceeded`) or a missing/invalid key
+  (`auth_failed`) are request-level, non-retryable errors: the `synth_chapter` job fails at once,
+  its chapter becomes `failed` (never silence), a `render_failed` SSE event carries the code, and
+  `GET /processing` shows `render_error`. After topping up, "retry failed chapters" resumes. A
+  provider outage that outlasts the engine's retries (`engine_unavailable`) is retryable: the
+  dispatcher waits with backoff, like for an unavailable GPU endpoint.
+
+**Candidate models** (all run offline; deferred, see above)
 
 | Model | Voice cloning | Hardware | License, notes |
 | --- | --- | --- | --- |
@@ -122,7 +153,7 @@ class TTSEngine(Protocol):
 | [VietTTS](https://pypi.org/project/viet-tts/) | Yes, via audio prompt | GPU | Code Apache 2.0, model CC BY-NC (fine for non-commercial use) |
 | [viXTTS](https://github.com/thinhlpg/vixtts-demo) | Yes, ~6 s sample | GPU | Based on XTTS, multilingual |
 
-worker-tts runs on a serverless GPU, so high-quality models can be preferred over lightweight CPU models. The first task is to benchmark the models on the exact GPU type to be rented: measure RTF, judge the quality of the Northern voice, and compute the cost per hour of audio.
+If a self-hosted engine comes back, worker-tts runs on a serverless GPU, so high-quality models can be preferred over lightweight CPU models. The first task is to benchmark the models on the exact GPU type to be rented: measure RTF, judge the quality of the Northern voice, and compute the cost per hour of audio.
 
 **Voice management**
 
@@ -132,7 +163,7 @@ worker-tts runs on a serverless GPU, so high-quality models can be preferred ove
 - Each voice × engine pair has its own settings (temperature, base speed, accent) stored in `voices.params`.
 - Only clone your own voice or the voice of someone who has consented. Add a consent checkbox when uploading a voice.
 
-**Default and custom voices**: the default voice is a Northern Vietnamese voice (a preset of the chosen model). Custom voices learned from the user's own voice come at two levels:
+**Default and custom voices**: the default voice is "Nhật Phong" on ElevenLabs, created by `python -m app.cli seed-voices` when an ElevenLabs key is configured (otherwise the fake-engine preset, for dev and tests). Custom voices learned from the user's own voice come at two levels:
 
 1. Quick clone (zero-shot) from 5–10 seconds of audio. No training, usable immediately.
 2. Fine-tune: if the quick clone is not close enough, train the model further on a few dozen minutes of clean recordings. Training runs once on a serverless GPU (a separate job) and the result is stored as a new voice in `voices`.

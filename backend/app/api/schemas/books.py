@@ -101,6 +101,12 @@ class BookDetail(BookOut):
     default_render_id: uuid.UUID | None
     chapters: list[BookChapter]
     renders: list[BookRender]
+    tts_chars: int = Field(description="Characters a render of the whole book sends to TTS")
+    estimated_tts_credits: dict[str, float] = Field(
+        description="TTS provider credits a full render would cost, by voice engine "
+        "(e.g. elevenlabs: 0.4 per character; 0 for self-hosted engines). Show the one of the "
+        "chosen voice before confirming; already cached audio is not billed again."
+    )
 
 
 # One author or tag; the lists themselves are capped too (50 authors, 100 tags).

@@ -212,6 +212,8 @@ async def get_book(
             )
             for r in detail.renders
         ],
+        tts_chars=detail.tts_chars,
+        estimated_tts_credits=service.estimated_tts_credits(settings, detail.tts_chars),
     )
 
 

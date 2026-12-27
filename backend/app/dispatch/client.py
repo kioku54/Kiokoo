@@ -20,6 +20,8 @@ Implementations:
   requests longer than its synchronous window.
 * ``RunPodClient``: RunPod Serverless queue API — ``POST /runsync`` (or ``/run``), then
   ``GET /status/{id}`` until terminal; ``POST /cancel/{id}`` when our deadline passes.
+* ``RoutingClient``: engines listed in ``tts_inprocess_engines`` (hosted APIs such as
+  ElevenLabs) -> ``InProcessClient``, the others -> the configured endpoint.
 """
 
 # The contract takes an explicit per-call deadline (``timeout=``); RunPod polling and job
@@ -30,17 +32,21 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
-from collections.abc import Mapping
+from collections.abc import Callable, Iterable, Mapping
 from typing import Any, Protocol
 
 import httpx
 from pydantic import ValidationError
 
 from app.core.config import Settings
+from app.tts.base import EngineRequestError
 from app.tts.handler import SynthHandler
 from app.tts.protocol import (
+    AUTH_FAILED,
     ENGINE_MISMATCH,
     INVALID_REQUEST,
+    QUOTA_EXCEEDED,
+    REQUEST_ERROR_CODES,
     SynthRequest,
     SynthRequestError,
     SynthResponse,
@@ -49,7 +55,15 @@ from app.tts.registry import UnknownEngineError, get_engine
 
 
 class EndpointError(Exception):
-    """Base class; also raised for a malformed endpoint response."""
+    """Base class; also raised for a malformed endpoint response.
+
+    ``code`` is the request-level error code (``app.tts.protocol``) when the endpoint gave one,
+    e.g. ``quota_exceeded``; the dispatcher puts it first in the job's error.
+    """
+
+    def __init__(self, message: str, *, code: str | None = None) -> None:
+        super().__init__(message)
+        self.code = code
 
 
 class EndpointUnavailable(EndpointError):
@@ -71,7 +85,7 @@ class EndpointClient(Protocol):
 
 
 _CONNECT_TIMEOUT_S = 10.0
-_NON_RETRYABLE_CODES = (ENGINE_MISMATCH, INVALID_REQUEST)
+_NON_RETRYABLE_CODES = (ENGINE_MISMATCH, INVALID_REQUEST, QUOTA_EXCEEDED, AUTH_FAILED)
 
 
 def _checked(req: SynthRequest, res: SynthResponse) -> SynthResponse:
@@ -90,9 +104,19 @@ def _parse(req: SynthRequest, payload: Any) -> SynthResponse:
     return _checked(req, res)
 
 
-def _from_request_error(exc: SynthRequestError) -> EndpointError:
+def _from_request_error(exc: SynthRequestError | EngineRequestError) -> EndpointError:
     cls = EndpointUnavailable if exc.retryable else EndpointRejected
-    return cls(str(exc))
+    return cls(str(exc), code=exc.code)
+
+
+def _error_code(resp: httpx.Response) -> str | None:
+    """The request error code of an ``app.tts.server`` error body (``{"error": code}``)."""
+    try:
+        payload = resp.json()
+    except ValueError:
+        return None
+    code = payload.get("error") if isinstance(payload, dict) else None
+    return code if code in REQUEST_ERROR_CODES else None
 
 
 def _raise_for_status(resp: httpx.Response) -> None:
@@ -103,8 +127,8 @@ def _raise_for_status(resp: httpx.Response) -> None:
     if code in (408, 504, 524):
         raise EndpointTimeout(msg)
     if code >= 500 or code == 429:
-        raise EndpointUnavailable(msg)
-    raise EndpointRejected(msg)
+        raise EndpointUnavailable(msg, code=_error_code(resp))
+    raise EndpointRejected(msg, code=_error_code(resp))
 
 
 async def _send(
@@ -162,9 +186,13 @@ class InProcessClient:
         if handler is None:
             try:
                 engine = get_engine(engine_name)
+                engine.load(self._device)
             except UnknownEngineError as exc:
-                raise EndpointRejected(f"unknown engine {engine_name!r}") from exc
-            engine.load(self._device)
+                raise EndpointRejected(
+                    f"unknown engine {engine_name!r}", code=INVALID_REQUEST
+                ) from exc
+            except EngineRequestError as exc:  # e.g. no API key configured
+                raise _from_request_error(exc) from exc
             handler = self._handlers[engine_name] = SynthHandler(engine)
         return handler
 
@@ -184,6 +212,9 @@ class InProcessClient:
         handlers = [self._fixed] if self._fixed else list(self._handlers.values())
         for handler in handlers:
             handler.close()
+            close_engine = getattr(handler.engine, "close", None)
+            if callable(close_engine):
+                close_engine()
         self._handlers.clear()
 
 
@@ -329,10 +360,64 @@ def _runpod_failure(job: Mapping[str, Any]) -> EndpointError:
     return EndpointUnavailable(msg)
 
 
+# --- routing ------------------------------------------------------------------------------
+
+
+class RoutingClient:
+    """Hosted-API engines (``settings.tts_inprocess_engines``, e.g. ElevenLabs) run in this
+    process; every other engine goes to the configured GPU endpoint.
+
+    The endpoint client is created on first use: a dispatcher that only renders ElevenLabs
+    voices needs no RunPod/Modal URL or key. If it is not configured, requests for GPU engines
+    are rejected (the job fails with the reason) instead of crashing the dispatcher.
+    """
+
+    def __init__(
+        self,
+        engines: Iterable[str],
+        inprocess: EndpointClient,
+        make_remote: Callable[[], EndpointClient],
+    ) -> None:
+        self.engines = frozenset(engines)
+        self.inprocess = inprocess
+        self._make_remote = make_remote
+        self._remote: EndpointClient | None = None
+
+    @property
+    def remote(self) -> EndpointClient:
+        if self._remote is None:
+            try:
+                self._remote = self._make_remote()
+            except ValueError as exc:
+                raise EndpointRejected(f"TTS endpoint is not configured: {exc}") from exc
+        return self._remote
+
+    def client_for(self, engine: str) -> EndpointClient:
+        return self.inprocess if engine in self.engines else self.remote
+
+    async def run(self, req: SynthRequest, *, timeout: float) -> SynthResponse:
+        return await self.client_for(req.engine).run(req, timeout=timeout)
+
+    async def aclose(self) -> None:
+        await self.inprocess.aclose()
+        if self._remote is not None:
+            await self._remote.aclose()
+
+
 # --- factory ------------------------------------------------------------------------------
 
 
 def make_endpoint_client(settings: Settings) -> EndpointClient:
+    """``tts_endpoint_kind``'s client, behind a ``RoutingClient`` when some engines run in
+    process (``tts_inprocess_engines``) and the kind is not ``inprocess`` already."""
+    if settings.tts_inprocess_engines and settings.tts_endpoint_kind != "inprocess":
+        return RoutingClient(
+            settings.tts_inprocess_engines, InProcessClient(), lambda: _endpoint_client(settings)
+        )
+    return _endpoint_client(settings)
+
+
+def _endpoint_client(settings: Settings) -> EndpointClient:
     kind = settings.tts_endpoint_kind
     url = settings.tts_endpoint_url
     key = settings.tts_endpoint_api_key.get_secret_value() if settings.tts_endpoint_api_key else ""

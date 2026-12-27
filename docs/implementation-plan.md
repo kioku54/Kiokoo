@@ -10,7 +10,7 @@ Tài liệu này biến kiến trúc thành các việc cụ thể: chia thành 
 
 | Phase | Milestone | Ước lượng (ngày công, 1 người) | Gate |
 | --- | --- | --- | --- |
-| 0 · TTS benchmark | M0 | 5 | Chọn được engine mặc định + nền tảng GPU |
+| 0 · TTS benchmark | M0 | 5 | ~~Chọn được engine mặc định + nền tảng GPU~~ — **hoãn**: đã chọn ElevenLabs (xem §3) |
 | 1 · Backend MVP | M1.1 → M1.12 | ~40 | Nghe hết 1 cuốn EPUB end-to-end (bằng CLI + trình phát bất kỳ) |
 | 2 · Flutter app | M2.1 → M2.7 | ~30 | Dùng hằng ngày 1 tuần không cần "chữa cháy" |
 | 3 · Mở rộng | M3.1 → M3.6 | ~20–25 | — |
@@ -56,6 +56,14 @@ Khi đối chiếu tài liệu với diagram, có một số chỗ thiếu hoặ
 ---
 
 ## 3. Phase 0 — TTS benchmark (M0, ~5 ngày)
+
+> **Cập nhật (12/2026): Phase 0 bị thay thế / hoãn lại.** Engine mặc định là **ElevenLabs**
+> (model `eleven_v4`, giọng "Nhật Phong", `voice_id` `6adFm46eyy74snVn6YrT`), gọi API ngay trong
+> process dispatcher (`app/tts/elevenlabs.py`, `RoutingClient`), không cần GPU endpoint. Số đo
+> spike: ~0,4 credit/ký tự, ~66 ms audio/ký tự (nằm giữa ngưỡng bất thường 20–250 ms/ký tự
+> hiện có), ~12 s cho một request ~576 ký tự; gói Starter 40k credit/tháng, 3 request đồng
+> thời. Benchmark GPU bên dưới chỉ làm lại nếu cần một engine tự host (Piper/VieNeu) làm dự
+> phòng; fake engine và các client RunPod/Modal/local vẫn được giữ.
 
 **Mục tiêu**: chọn engine mặc định, loại GPU, nền tảng serverless. Mọi con số ở SD§2 phụ thuộc kết quả này.
 

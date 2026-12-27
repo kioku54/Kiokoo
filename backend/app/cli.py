@@ -1,7 +1,7 @@
 """Admin CLI.
 
     python -m app.cli create-user --username me [--totp] [--force-reset-password]
-    python -m app.cli seed-voices    # dev: the fake-engine preset voice
+    python -m app.cli seed-voices    # the default preset voice (ElevenLabs "Nhật Phong" or fake)
 
 Kioku has exactly one account. ``create-user`` refuses when it already exists, unless
 ``--force-reset-password`` is given: then the password of that account is replaced and every
@@ -19,7 +19,7 @@ from sqlalchemy import func, select, update
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from app.auth import passwords, totp
-from app.core.config import get_settings
+from app.core.config import Settings, get_settings
 from app.core.db import get_engine, get_sessionmaker, session_scope
 from app.models import Device, User
 from app.voices.service import seed_default_voice
@@ -108,10 +108,13 @@ async def _run_create_user(args: argparse.Namespace) -> None:
         print(f"  uri:    {totp.provisioning_uri(result.totp_secret, result.username)}")
 
 
-async def seed_voices(sessionmaker: async_sessionmaker[AsyncSession]) -> bool:
-    """Create the dev preset voice if missing. Returns whether it was created."""
+async def seed_voices(
+    sessionmaker: async_sessionmaker[AsyncSession], settings: Settings | None = None
+) -> bool:
+    """Create the default preset voice if missing ("Nhật Phong" on ElevenLabs when a key is
+    configured, else the fake-engine voice). Returns whether it was created."""
     async with session_scope(sessionmaker) as session:
-        return await seed_default_voice(session) is not None
+        return await seed_default_voice(session, settings or get_settings()) is not None
 
 
 async def _run_seed_voices() -> None:
@@ -133,7 +136,11 @@ def main(argv: list[str] | None = None) -> int:
         action="store_true",
         help="reset the password of the existing account and revoke all devices",
     )
-    sub.add_parser("seed-voices", help="dev: create the fake-engine preset voice if missing")
+    sub.add_parser(
+        "seed-voices",
+        help='create the default preset voice if missing (ElevenLabs "Nhật Phong" when '
+        "ELEVENLABS_API_KEY is set, else the fake engine)",
+    )
     args = parser.parse_args(argv)
 
     try:

@@ -40,4 +40,13 @@ def engine_names() -> list[str]:
     return sorted(_factories)
 
 
+def _elevenlabs() -> TTSEngine:
+    # Imported lazily; reads the settings (API key) only when an engine is created.
+    from app.core.config import get_settings
+    from app.tts.elevenlabs import ElevenLabsEngine
+
+    return ElevenLabsEngine.from_settings(get_settings())
+
+
 register_engine(FakeEngine.name, FakeEngine)
+register_engine("elevenlabs", _elevenlabs)

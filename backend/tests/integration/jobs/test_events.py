@@ -29,6 +29,7 @@ def test_event_types_contract() -> None:
         "eta",
         "book_done",
         "book_failed",
+        "render_failed",
     }
 
 

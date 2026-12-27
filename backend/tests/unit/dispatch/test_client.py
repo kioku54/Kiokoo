@@ -19,13 +19,14 @@ from app.dispatch.client import (
     InProcessClient,
     LocalHttpClient,
     ModalClient,
+    RoutingClient,
     RunPodClient,
     make_endpoint_client,
 )
-from app.tts.base import Audio, VoiceState
+from app.tts.base import Audio, EngineRequestError, VoiceState
 from app.tts.fake import FakeEngine
 from app.tts.handler import SynthHandler
-from app.tts.protocol import ItemResult, SynthRequest, SynthResponse
+from app.tts.protocol import AUTH_FAILED, QUOTA_EXCEEDED, ItemResult, SynthRequest, SynthResponse
 
 REQ = SynthRequest.model_validate(
     {
@@ -338,13 +339,105 @@ def _settings(**kw: Any) -> Settings:
     ],
 )
 def test_make_endpoint_client(kind: str, cls: type) -> None:
-    settings = _settings(tts_endpoint_kind=kind, tts_endpoint_api_key=SecretStr("k"))
+    settings = _settings(
+        tts_endpoint_kind=kind, tts_endpoint_api_key=SecretStr("k"), tts_inprocess_engines=[]
+    )
     assert isinstance(make_endpoint_client(settings), cls)
+
+
+@pytest.mark.parametrize(
+    "kind,cls", [("local", LocalHttpClient), ("modal", ModalClient), ("runpod", RunPodClient)]
+)
+def test_make_endpoint_client_routes_hosted_engines_in_process(kind: str, cls: type) -> None:
+    settings = _settings(tts_endpoint_kind=kind, tts_endpoint_api_key=SecretStr("k"))
+    client = make_endpoint_client(settings)
+    assert isinstance(client, RoutingClient)
+    assert client.engines == {"elevenlabs"}
+    assert isinstance(client.client_for("elevenlabs"), InProcessClient)
+    assert isinstance(client.client_for("fake"), cls)
+
+
+def test_inprocess_kind_needs_no_routing() -> None:
+    client = make_endpoint_client(_settings(tts_endpoint_kind="inprocess"))
+    assert isinstance(client, InProcessClient)
 
 
 def test_settings_defaults_and_platform_key_required() -> None:
     s = _settings()
     assert (s.tts_endpoint_kind, s.tts_request_timeout_s) == ("local", 600.0)
     assert s.tts_endpoint_api_key is None
+    assert s.tts_inprocess_engines == ["elevenlabs"]
     with pytest.raises(ValueError):
-        make_endpoint_client(_settings(tts_endpoint_kind="runpod"))
+        make_endpoint_client(_settings(tts_endpoint_kind="runpod", tts_inprocess_engines=[]))
+
+
+class _Recorder:
+    def __init__(self) -> None:
+        self.requests: list[SynthRequest] = []
+        self.closed = False
+
+    async def run(self, req: SynthRequest, *, timeout: float) -> SynthResponse:  # noqa: ASYNC109
+        self.requests.append(req)
+        return RES
+
+    async def aclose(self) -> None:
+        self.closed = True
+
+
+async def test_routing_client_sends_each_engine_to_its_client() -> None:
+    local, remote = _Recorder(), _Recorder()
+    made: list[int] = []
+
+    def make_remote() -> _Recorder:
+        made.append(1)
+        return remote
+
+    client = RoutingClient(["elevenlabs"], local, make_remote)
+    hosted = REQ.model_copy(update={"engine": "elevenlabs"})
+    await client.run(hosted, timeout=1)
+    assert (local.requests, made) == ([hosted], [])  # the GPU endpoint is created lazily
+    await client.run(REQ, timeout=1)
+    await client.run(REQ, timeout=1)
+    assert remote.requests == [REQ, REQ] and made == [1]
+    await client.aclose()
+    assert local.closed and remote.closed
+
+
+async def test_routing_client_without_a_configured_endpoint_rejects_gpu_engines() -> None:
+    # Production with only ElevenLabs voices: no RunPod key. Hosted engines still work.
+    client = make_endpoint_client(_settings(tts_endpoint_kind="runpod"))
+    assert isinstance(client, RoutingClient)
+    with pytest.raises(EndpointRejected, match="not configured"):
+        await client.run(REQ, timeout=1)
+    await client.aclose()
+
+
+async def test_inprocess_client_without_elevenlabs_key_is_rejected_with_auth_failed() -> None:
+    client = InProcessClient()
+    req = REQ.model_copy(update={"engine": "elevenlabs"})
+    with pytest.raises(EndpointRejected) as exc_info:
+        await client.run(req, timeout=5)
+    assert exc_info.value.code == AUTH_FAILED
+    await client.aclose()
+
+
+async def test_http_409_carries_the_request_error_code() -> None:
+    def handler(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(409, json={"error": "quota_exceeded", "retryable": False})
+
+    client = LocalHttpClient("http://tts", transport=transport(handler))
+    with pytest.raises(EndpointRejected) as exc_info:
+        await client.run(REQ, timeout=5)
+    assert exc_info.value.code == QUOTA_EXCEEDED
+    await client.aclose()
+
+
+async def test_inprocess_request_error_keeps_its_code() -> None:
+    class QuotaEngine(FakeEngine):
+        def synthesize(self, texts: list[str], voice: VoiceState) -> list[Audio]:
+            raise EngineRequestError(QUOTA_EXCEEDED, "credits used up", retryable=False)
+
+    client = InProcessClient(SynthHandler(QuotaEngine()))
+    with pytest.raises(EndpointRejected) as exc_info:
+        await client.run(REQ, timeout=5)
+    assert exc_info.value.code == QUOTA_EXCEEDED
