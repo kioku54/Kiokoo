@@ -1,0 +1,4 @@
+tags:
+  # Talks to a running backend (`make dev`); excluded by `make app-test` and CI.
+  live:
+    timeout: 2x
