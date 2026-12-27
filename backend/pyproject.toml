@@ -27,6 +27,7 @@ dependencies = [
     "underthesea>=6.8",
     "cryptography>=44",
     "python-multipart>=0.0.37",
+    "pypdf>=7.4.2",
 ]
 
 [dependency-groups]

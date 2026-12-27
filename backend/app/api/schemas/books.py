@@ -9,8 +9,19 @@ from app.models import BookFormat, BookStatus, ChapterAudioStatus
 
 class BookInitRequest(BaseModel):
     sha256: str = Field(pattern=r"^[0-9a-fA-F]{64}$", description="sha256 of the file, hex")
-    filename: str = Field(min_length=1, max_length=255, examples=["truyen-kieu.epub"])
+    filename: str = Field(
+        min_length=1,
+        max_length=255,
+        examples=["truyen-kieu.epub"],
+        description="The extension (.epub, .pdf, .txt) gives the format",
+    )
     size_bytes: int = Field(gt=0)
+    content_type: str | None = Field(
+        default=None,
+        max_length=100,
+        examples=["application/pdf"],
+        description="MIME type, used only when the file name has no known extension",
+    )
 
 
 class UploadTarget(BaseModel):
@@ -163,3 +174,42 @@ class ConfirmRequest(BaseModel):
 
 class ConfirmResponse(BaseModel):
     render_id: uuid.UUID
+
+
+class ChapterPreviewOut(BaseModel):
+    id: uuid.UUID
+    idx: int
+    title: str
+    group_title: str | None
+    char_count: int | None
+    text: str = Field(description="First characters of the display text; paragraphs split by \\n")
+    truncated: bool = Field(description="The chapter has more text than shown")
+
+
+class BookPreviewOut(BaseModel):
+    book_id: uuid.UUID
+    format: BookFormat
+    chapters: list[ChapterPreviewOut]
+
+
+class IsbnSuggestion(BaseModel):
+    """Metadata Open Library has for the ISBN. Never applied automatically: send the fields
+    the user accepts to ``PATCH /books/{id}`` (same names and limits)."""
+
+    isbn: str = Field(description="ISBN-13")
+    title: str | None
+    authors: list[str]
+    publisher: str | None
+    published_year: int | None
+    language: str | None
+    description: str | None
+    series: str | None
+    tags: list[str]
+    cover_url: str | None = Field(description="Open Library cover image (download to apply)")
+    source_url: str
+
+
+class IsbnSuggestionsOut(BaseModel):
+    isbn: str = Field(description="The ISBN looked up, normalised to ISBN-13")
+    source: Literal["openlibrary"] = "openlibrary"
+    suggestion: IsbnSuggestion | None = Field(description="null: Open Library does not know it")

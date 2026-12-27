@@ -3,13 +3,15 @@
 Payload: ``{"book_id": "<uuid>"}``. Runs only for a book in ``uploaded``; any other status
 means an earlier run already finished (or the book failed), so the job just completes.
 
-Steps: read the source from MinIO, check its sha256 against ``books.source_sha`` (G2), check it
-is an EPUB, parse and segment it (in a thread), upload the cover, then in one transaction fill
-the metadata, replace the book's chapters and segments, move the book to ``review``, emit
-``book_ready_for_review`` and complete the job.
+Steps: read the source from MinIO, check its sha256 against ``books.source_sha`` (G2), check
+its bytes match the declared format (EPUB, PDF or TXT), parse and segment it (in a thread),
+upload the cover, then in one transaction fill the metadata, replace the book's chapters and
+segments, move the book to ``review``, emit ``book_ready_for_review`` and complete the job.
 
 When the job ends in ``failed`` (a permanent error, or the last retry of a transient one) the
-``on_final_failure`` hook moves the book to ``failed`` and emits ``book_failed``.
+``on_final_failure`` hook moves the book to ``failed`` and emits ``book_failed``
+(``{book_id, reason, code}``; ``code`` is the ingest error code, e.g. ``pdf_no_text_layer``,
+``pdf_encrypted``, ``book_too_long``, or ``parse_failed`` for other failures).
 """
 
 import asyncio
@@ -27,11 +29,11 @@ from app.core.db import session_scope
 from app.core.events import EventType
 from app.core.logging import get_logger
 from app.core.states import IllegalTransition, transition
-from app.ingest import IngestError, ParsedBook, parse_epub, sniff_format
+from app.ingest import IngestError, ParsedBook, parse_book_file
 from app.jobs import queue
 from app.jobs.queue import PermanentJobError
 from app.jobs.registry import JobContext, register
-from app.models import Book, BookStatus, Chapter, Job, JobKind, Segment
+from app.models import Book, BookFormat, BookStatus, Chapter, Job, JobKind, Segment
 
 log = get_logger(__name__)
 
@@ -60,6 +62,8 @@ async def mark_book_failed(
         return
     reason = str(error) if isinstance(error, PermanentJobError) else TRANSIENT_REASON
     reason = reason[:REASON_MAX_CHARS]
+    cause = error.__cause__
+    code = cause.code if isinstance(cause, IngestError) else "parse_failed"
     async with session_scope(sessionmaker) as session:
         try:
             await transition(session, Book, book_id, BookStatus.FAILED)
@@ -67,19 +71,25 @@ async def mark_book_failed(
             log.warning("parse_book.not_failed", book_id=str(book_id), error=str(exc))
             return
         await events.notify(
-            session, EventType.BOOK_FAILED, {"book_id": str(book_id), "reason": reason}
+            session,
+            EventType.BOOK_FAILED,
+            {"book_id": str(book_id), "reason": reason, "code": code},
         )
-    log.info("parse_book.book_failed", book_id=str(book_id), reason=reason)
+    log.info("parse_book.book_failed", book_id=str(book_id), reason=reason, code=code)
 
 
-def _parse(data: bytes, source_sha: str, fallback_title: str) -> ParsedBook:
+def _parse(
+    data: bytes, source_sha: str, book_format: BookFormat, fallback_title: str
+) -> ParsedBook:
     if hashlib.sha256(data).hexdigest() != source_sha.lower():
         raise PermanentJobError("The uploaded file does not match its checksum.")
-    if sniff_format(data) != "epub":
-        raise PermanentJobError("unsupported format")
     try:
-        # The title set at init (from the file name) is the fallback when dc:title is missing.
-        return parse_epub(data, filename=f"{fallback_title}.epub")
+        # The title set at init (from the file name) is the fallback when the file has none.
+        return parse_book_file(
+            data,
+            expected=book_format.value,
+            filename=f"{fallback_title}.{book_format.value}",
+        )
     except IngestError as exc:
         raise PermanentJobError(str(exc)) from exc
 
@@ -95,10 +105,10 @@ async def parse_book(ctx: JobContext) -> None:
             return
         lexicon = await load_lexicon(session, book_id)
         source_key, source_sha, spoken_title = book.source_key, book.source_sha, book.spoken_title
-        fallback_title = book.title
+        fallback_title, book_format = book.title, book.format
 
     data = await asyncio.to_thread(ctx.storage.get_bytes, source_key)
-    parsed = await asyncio.to_thread(_parse, data, source_sha, fallback_title)
+    parsed = await asyncio.to_thread(_parse, data, source_sha, book_format, fallback_title)
     meta = parsed.metadata
     language = meta.language or DEFAULT_LANGUAGE
     drafts = await asyncio.to_thread(

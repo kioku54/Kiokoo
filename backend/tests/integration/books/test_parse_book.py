@@ -164,7 +164,14 @@ async def test_non_epub_fails_the_book(
     book_id = await create_uploaded_book(sm, minio_storage, not_a_zip())
     async with collect_events(migrated_db_url) as received:
         assert await run_parse(sm, minio_storage, book_id) is JobStatus.FAILED
-    await _assert_failed(sm, book_id, received, "unsupported format")
+    await _assert_failed(
+        sm,
+        book_id,
+        received,
+        "The file's content does not match its extension: expected an EPUB, found a text file.",
+    )
+    failed = [e.data for e in received if e.type is EventType.BOOK_FAILED]
+    assert failed[0]["code"] == "format_mismatch"
 
 
 async def test_transient_errors_fail_the_book_after_the_last_attempt(
@@ -200,7 +207,7 @@ async def test_permanent_failure_records_job_error(
     assert await run_parse(sm, minio_storage, book_id) is JobStatus.FAILED
     async with sm() as s:
         job = (await s.scalars(select(Job))).one()
-    assert job.attempts == 1 and job.last_error and "unsupported format" in job.last_error
+    assert job.attempts == 1 and job.last_error and "does not match its extension" in job.last_error
 
 
 async def test_missing_dc_title_keeps_the_title_from_init(

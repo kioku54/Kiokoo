@@ -160,6 +160,14 @@ class Settings(BaseSettings):
     max_cover_bytes: int = 10 * 1024 * 1024
     presign_ttl_s: int = 3600  # presigned PUT (upload) and GET (audio, covers) URLs
 
+    # --- ISBN lookup (M3.6): suggest-only metadata from Open Library -------------------------
+    # Empty base URL = lookups disabled (the endpoint answers 503 isbn_lookup_disabled).
+    isbn_lookup_base_url: str = "https://openlibrary.org"
+    isbn_lookup_covers_url: str = "https://covers.openlibrary.org"
+    isbn_lookup_timeout_s: float = Field(default=5.0, gt=0)
+    isbn_lookup_cache_ttl_s: float = 24 * 3600.0  # found and not-found answers; errors: never
+    isbn_lookup_cache_size: int = Field(default=1024, ge=0)
+
     # --- SSE and ETA (M1.10) ---------------------------------------------------------------
     # Synthesis speed used when neither the (engine, voice_key) nor the engine has stats yet.
     eta_default_chars_per_sec: float = 60.0

@@ -20,7 +20,7 @@ from app.jobs.handlers import parse_book as parse_mod
 from app.jobs.handlers.voice_preview import voice_preview
 from app.jobs.queue import PermanentJobError
 from app.jobs.registry import JobContext
-from app.models import Book, BookStatus, Job, JobKind, JobStatus, Voice, VoiceKind
+from app.models import Book, BookFormat, BookStatus, Job, JobKind, JobStatus, Voice, VoiceKind
 from app.tts.fake import FakeEngine
 from app.tts.handler import SynthHandler
 from app.tts.protocol import SynthRequest, SynthResponse
@@ -100,8 +100,8 @@ async def test_parse_book_loses_race_to_a_concurrent_run(
     job = await claimed(sm, JobKind.PARSE_BOOK, {"book_id": str(book_id)})
     real_parse = parse_mod._parse
 
-    def parse_then_race(data: bytes, sha: str, title: str) -> Any:
-        result = real_parse(data, sha, title)
+    def parse_then_race(data: bytes, sha: str, fmt: BookFormat, title: str) -> Any:
+        result = real_parse(data, sha, fmt, title)
         asyncio.run_coroutine_threadsafe(_fail_book(sm, book_id), loop).result(5)
         return result
 
@@ -148,7 +148,11 @@ async def test_mark_book_failed_hides_transient_error_text(
         await parse_mod.mark_book_failed(job, sm, ConnectionError("password=hunter2 at 10.0.0.5"))
     [event] = events
     assert event.type is EventType.BOOK_FAILED
-    assert event.data == {"book_id": str(book_id), "reason": parse_mod.TRANSIENT_REASON}
+    assert event.data == {
+        "book_id": str(book_id),
+        "reason": parse_mod.TRANSIENT_REASON,
+        "code": "parse_failed",
+    }
 
 
 # ---- delete_objects ---------------------------------------------------------------------

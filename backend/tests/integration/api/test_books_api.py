@@ -135,10 +135,10 @@ async def test_init_validation(client: httpx.AsyncClient, settings: Settings):
         },
     )
     assert_error(big, 413, "payload_too_large")
-    pdf = await client.post(
-        "/books/init", json={"sha256": "a" * 64, "filename": "x.pdf", "size_bytes": 10}
+    docx = await client.post(
+        "/books/init", json={"sha256": "a" * 64, "filename": "x.docx", "size_bytes": 10}
     )
-    assert_error(pdf, 415, "unsupported_format")
+    assert_error(docx, 415, "unsupported_format")
     bad_sha = await client.post(
         "/books/init", json={"sha256": "xyz", "filename": "x.epub", "size_bytes": 10}
     )

@@ -31,6 +31,8 @@ def test_every_route_has_a_unique_operation_id(app: FastAPI) -> None:
         "books_set_cover",
         "books_confirm",
         "books_delete",
+        "books_preview",
+        "books_isbn_suggestions",
         "renders_create",
         "renders_get",
         "renders_update",
