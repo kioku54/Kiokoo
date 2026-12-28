@@ -6,6 +6,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:kioku/app.dart';
 import 'package:kioku/core/config/app_config.dart';
 import 'package:kioku/core/providers.dart';
+import 'package:kioku/core/storage/install_id.dart';
 import 'package:kioku/core/storage/secure_store.dart';
 import 'package:kioku/core/storage/token_store.dart';
 import 'package:kioku/features/auth/application/login_controller.dart';
@@ -114,6 +115,10 @@ void main() {
     expect(body['password'], 'secret');
     expect(body.containsKey('totp'), isFalse);
     expect(body['device_name'], startsWith('Kioku · '));
+    final installId = await h.kv.read(InstallIdStore.storageKey);
+    expect(installId, isNotNull);
+    expect(body['install_id'], installId);
+    expect((body['device_name'] as String).endsWith(installId!.substring(0, 8)), isTrue);
     expect((await TokenStore(h.kv).read())!.accessToken, 'access-1');
   });
 

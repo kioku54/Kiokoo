@@ -246,6 +246,7 @@ it (`--force-recreate`), a restart is not enough.
 | Presigned URLs signed for the public host | `S3_PUBLIC_ENDPOINT=https://media.${KIOKU_DOMAIN}` (backend), `MINIO_SERVER_URL`, Caddy passes `Host` unchanged |
 | Least privilege inside the stack | MinIO users per role (`minio/init.sh`: backend read/write on the bucket only, backup read-only), `no-new-privileges`, resource limits, internal networks (`api`, Postgres, MinIO have no Internet access) |
 | Encryption at rest | provider-encrypted block volume (step 1), optional LUKS |
+| No CORS in production | the API adds CORS headers only with `ENVIRONMENT=dev` (`CORS_ALLOW_ORIGINS`, set by `docker-compose.dev.yml` for Flutter web); with `ENVIRONMENT=prod` a stray `CORS_ALLOW_ORIGINS` is ignored and logged (`cors_ignored_outside_dev`) |
 
 ## Local rehearsal (laptop)
 

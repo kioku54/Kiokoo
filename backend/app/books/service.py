@@ -265,7 +265,9 @@ async def complete_upload(session: AsyncSession, storage: Storage, book_id: uuid
         await asyncio.to_thread(storage.delete_keys, [book.source_key])
         await transition(session, Book, book_id, BookStatus.FAILED)
         await events.notify(
-            session, EventType.BOOK_FAILED, {"book_id": str(book_id), "reason": reason}
+            session,
+            EventType.BOOK_FAILED,
+            {"book_id": str(book_id), "reason": reason, "code": "upload_invalid"},
         )
         log.warning("books.upload_rejected", book_id=str(book_id), reason=reason)
         raise UploadRejectedError(reason)

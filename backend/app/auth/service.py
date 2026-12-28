@@ -9,7 +9,7 @@ import uuid
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 
-from sqlalchemy import func, or_, select, update
+from sqlalchemy import func, or_, select, text, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.auth import passwords, ratelimit, tokens, totp
@@ -111,8 +111,16 @@ async def login(
     totp_code: str | None,
     device_name: str | None,
     ip: str,
+    install_id: str | None = None,
 ) -> TokenPair:
-    """Check credentials and register a new device. Raises ``RateLimitedError``/``AuthError``."""
+    """Check credentials, then register the device. Raises ``RateLimitedError``/``AuthError``.
+
+    ``install_id`` (client-generated, per app installation) is only looked at after the
+    credentials passed, and only among the authenticated user's own non-revoked devices: a
+    match is reused (new refresh token, so the previous one is stale and presenting it later
+    trips reuse detection), otherwise a new device row is inserted. A revoked device is never
+    revived.
+    """
     key = ratelimit.bucket(ip)  # per address; per /64 for IPv6
     await ratelimit.lock_ip(session, key)
     await ratelimit.check_login_allowed(
@@ -143,11 +151,33 @@ async def login(
         user.password_hash = passwords.hash_password(password)
 
     now = datetime.now(UTC)
-    device = Device(id=uuid.uuid4(), user_id=user.id, name=device_name)
+    device = None
+    if install_id is not None:
+        # Two logins from one installation (e.g. via different IPs) must not both insert.
+        await session.execute(
+            text("SELECT pg_advisory_xact_lock(hashtextextended(:k, 0))"),
+            {"k": f"device:{user.id}:{install_id}"},
+        )
+        device = (
+            await session.execute(
+                select(Device)
+                .where(
+                    Device.user_id == user.id,
+                    Device.install_id == install_id,
+                    Device.revoked_at.is_(None),
+                )
+                .with_for_update()
+            )
+        ).scalar_one_or_none()
+    reused = device is not None
+    if device is None:
+        device = Device(id=uuid.uuid4(), user_id=user.id, install_id=install_id)
+        session.add(device)
+    if device_name is not None or not reused:
+        device.name = device_name
     secret = _rotate(settings, device, now)
-    session.add(device)
     await session.flush()
-    log.info("login_succeeded", ip=ip, device_id=str(device.id))
+    log.info("login_succeeded", ip=ip, device_id=str(device.id), device_reused=reused)
     return _issue(settings, device, secret, now)
 
 

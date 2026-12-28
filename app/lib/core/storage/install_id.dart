@@ -4,8 +4,9 @@ import 'secure_store.dart';
 
 /// A random id created on first launch and kept for the life of the installation.
 ///
-/// The backend assigns its own `device_id` at every login (a new one per login); this id is
-/// the client side's stable identity, e.g. to name the device on login and to tag local data.
+/// Sent as `install_id` with every login: the backend then reuses this installation's device
+/// (same `device_id`) instead of adding a new one per login. Also names the device and can tag
+/// local data.
 /// Note: on iOS the Keychain can survive an uninstall, so a reinstall may keep the id.
 class InstallIdStore {
   InstallIdStore(this._kv, {String Function()? generate})

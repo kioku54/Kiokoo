@@ -26,6 +26,7 @@ from pyotp.totp import TOTP
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
+from app.auth.passwords import hash_password
 from app.auth.ratelimit import bucket
 from app.auth.tokens import create_access_token
 from app.cli import create_user
@@ -509,3 +510,75 @@ async def test_unknown_username_takes_about_as_long_as_a_wrong_password(
     async with client_from(app, "10.99.0.2") as c:
         b = await c.post("/auth/login", json={"username": "nobody", "password": "x"})
     assert (a.status_code, a.json()) == (b.status_code, b.json())
+
+
+# ---- install_id (device reuse on login) ------------------------------------------------------
+
+INSTALL_ID = "0d9c2a5e-1f3b-4c7d-8e6a-9b2f4d1c3e5a"
+
+
+async def test_install_id_of_another_user_cannot_hijack_their_device(
+    app: FastAPI, db_sessionmaker: SM
+) -> None:
+    """A login reuses only the authenticated user's own devices, never another account's."""
+    await make_user(db_sessionmaker)
+    # The CLI is single-account; a second account can only exist via the database.
+    async with db_sessionmaker() as s, s.begin():
+        s.add(User(username="mallory", password_hash=hash_password("mallory's own password")))
+    async with client_from(app, "198.51.100.1") as c:
+        victim = (await login(c, install_id=INSTALL_ID)).json()
+    async with client_from(app, "198.51.100.2") as c:
+        resp = await c.post(
+            "/auth/login",
+            json={
+                "username": "mallory",
+                "password": "mallory's own password",
+                "install_id": INSTALL_ID,
+            },
+        )
+        assert resp.status_code == 200
+        mallory = resp.json()
+    assert mallory["device_id"] != victim["device_id"]
+    claims = claims_of(mallory["access_token"])
+    async with db_sessionmaker() as s:
+        victim_device = await s.get_one(Device, uuid.UUID(victim["device_id"]))
+        mallory_device = await s.get_one(Device, uuid.UUID(mallory["device_id"]))
+        victim_user = await s.scalar(select(User.id).where(User.username == USERNAME))
+    assert str(claims["sub"]) != str(victim_user)
+    assert mallory_device.user_id != victim_device.user_id
+    # The victim's device was not touched: its tokens keep working, refresh included.
+    assert victim_device.revoked_at is None
+    async with client_from(app, "198.51.100.1") as c:
+        headers = {"Authorization": f"Bearer {victim['access_token']}"}
+        assert (await c.get("/books", headers=headers)).status_code == 200
+        resp = await c.post("/auth/refresh", json={"refresh_token": victim["refresh_token"]})
+        assert resp.status_code == 200
+
+
+async def test_install_id_never_skips_the_password(app: FastAPI, db_sessionmaker: SM) -> None:
+    await make_user(db_sessionmaker)
+    async with client_from(app, "198.51.100.1") as c:
+        assert (await login(c, install_id=INSTALL_ID)).status_code == 200
+        resp = await c.post(
+            "/auth/login",
+            json={"username": USERNAME, "password": "wrong", "install_id": INSTALL_ID},
+        )
+        assert resp.status_code == 401
+        resp = await c.post("/auth/login", json={"username": USERNAME, "install_id": INSTALL_ID})
+        assert resp.status_code == 422
+
+
+async def test_install_id_never_skips_totp(app: FastAPI, db_sessionmaker: SM) -> None:
+    secret = await make_user(db_sessionmaker, enable_totp=True)
+    assert secret is not None
+    async with client_from(app, "198.51.100.1") as c:
+        first = await login(c, totp=TOTP(secret).now(), install_id=INSTALL_ID)
+        assert first.status_code == 200
+    for i, extra in enumerate(({}, {"totp": "000000"})):
+        async with client_from(app, f"198.51.100.{i + 2}") as c:
+            resp = await login(c, install_id=INSTALL_ID, **extra)
+            assert resp.status_code == 401, extra
+    # The failed attempts did not touch the device: the original tokens still work.
+    async with client_from(app, "198.51.100.9") as c:
+        resp = await c.post("/auth/refresh", json={"refresh_token": first.json()["refresh_token"]})
+        assert resp.status_code == 200

@@ -1437,6 +1437,7 @@ class LoginRequest {
     required this.password,
     this.totp,
     this.deviceName,
+    this.installId,
     this.explicitNulls = const {},
   });
 
@@ -1445,6 +1446,7 @@ class LoginRequest {
     password: json['password'] as String,
     totp: json['totp'] == null ? null : json['totp'] as String,
     deviceName: json['device_name'] == null ? null : json['device_name'] as String,
+    installId: json['install_id'] == null ? null : json['install_id'] as String,
   );
 
   final String username;
@@ -1455,6 +1457,9 @@ class LoginRequest {
   final String? totp;
 
   final String? deviceName;
+
+  /// Stable id of this app installation (e.g. a UUID kept in app storage). Logging in again from the same installation reuses its device instead of adding one.
+  final String? installId;
 
   /// JSON names of optional fields to send as an explicit `null` (PATCH: clear
   /// the field). Other optional fields that are null are left out of [toJson].
@@ -1468,6 +1473,10 @@ class LoginRequest {
       'device_name': deviceName!
     else if (explicitNulls.contains('device_name'))
       'device_name': null,
+    if (installId != null)
+      'install_id': installId!
+    else if (explicitNulls.contains('install_id'))
+      'install_id': null,
   };
 
   @override

@@ -11,7 +11,7 @@
           "auth"
         ],
         "summary": "Login",
-        "description": "Log in and register this device. 401 on wrong username, password or TOTP code (one\ngeneric error); 429 when rate limited (``Retry-After`` header).",
+        "description": "Log in and register this device (or reuse it, when ``install_id`` matches one of the\nuser's active devices). 401 on wrong username, password or TOTP code (one\ngeneric error); 429 when rate limited (``Retry-After`` header).",
         "operationId": "auth_login",
         "requestBody": {
           "content": {
@@ -4508,6 +4508,24 @@
             "title": "Device Name",
             "examples": [
               "Pixel 8"
+            ]
+          },
+          "install_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 64,
+                "minLength": 8,
+                "pattern": "^[A-Za-z0-9_-]+$"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Install Id",
+            "description": "Stable id of this app installation (e.g. a UUID kept in app storage). Logging in again from the same installation reuses its device instead of adding one.",
+            "examples": [
+              "3f2b8c1e-6a4d-4f7e-9c2a-1b5d8e7f0a12"
             ]
           }
         },

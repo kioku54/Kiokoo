@@ -42,6 +42,8 @@ class AuthRepository {
           password: password,
           totp: totp,
           deviceName: await deviceName(),
+          // Same installation → the server reuses its device row instead of adding one.
+          installId: await _installId.get(),
         ),
       );
     } on DioException catch (e) {
