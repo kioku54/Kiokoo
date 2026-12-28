@@ -35,7 +35,8 @@ def _response(pair: service.TokenPair) -> TokenPairResponse:
 async def login(
     body: LoginRequest, session: DbSession, settings: SettingsDep, ip: ClientIp
 ) -> TokenPairResponse:
-    """Log in and register this device. 401 on wrong username, password or TOTP code (one
+    """Log in and register this device (or reuse it, when ``install_id`` matches one of the
+    user's active devices). 401 on wrong username, password or TOTP code (one
     generic error); 429 when rate limited (``Retry-After`` header)."""
     try:
         pair = await service.login(
@@ -45,6 +46,7 @@ async def login(
             password=body.password,
             totp_code=body.totp,
             device_name=body.device_name,
+            install_id=body.install_id,
             ip=ip,
         )
     except RateLimitedError as exc:

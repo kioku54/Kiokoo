@@ -4,13 +4,14 @@ Precedence (highest first): init kwargs, environment variables, `.env` file,
 files in the secrets directory (`/run/secrets/<field_name>`), field defaults.
 """
 
+import json
 from functools import lru_cache
 from ipaddress import IPv4Network, IPv6Network, ip_network
 from pathlib import Path
-from typing import Literal
+from typing import Annotated, Literal
 
 from pydantic import Field, SecretStr, field_validator, model_validator
-from pydantic_settings import BaseSettings, SettingsConfigDict
+from pydantic_settings import BaseSettings, NoDecode, SettingsConfigDict
 
 SECRETS_DIR = "/run/secrets"
 
@@ -29,6 +30,12 @@ class Settings(BaseSettings):
     )
 
     environment: Literal["dev", "test", "prod"] = "dev"
+
+    # Dev only: browser origins allowed to call the API cross-origin (the Flutter web/desktop
+    # app on `flutter run -d chrome`, e.g. http://localhost:5173). CORS_ALLOW_ORIGINS takes a
+    # comma-separated list or a JSON list. Ignored (with a warning) unless environment=dev:
+    # in production the app is native and the API needs no CORS.
+    cors_allow_origins: Annotated[list[str], NoDecode] = Field(default_factory=list)
 
     database_url: str = "postgresql+psycopg://audiobook:audiobook@localhost:5432/audiobook"
 
@@ -183,6 +190,17 @@ class Settings(BaseSettings):
     # Also recompute on a timer while clients are connected: catches queue changes that send
     # no event (prioritize, pause/resume, cancel from the Processing actions).
     eta_poll_interval_s: float = 15.0
+
+    @field_validator("cors_allow_origins", mode="before")
+    @classmethod
+    def _split_origins(cls, value: object) -> object:
+        """Accept ``a,b`` as well as ``["a", "b"]`` (env vars are not JSON-decoded here)."""
+        if isinstance(value, str):
+            raw = value.strip()
+            if raw.startswith("["):
+                return json.loads(raw)
+            return [o.strip() for o in raw.split(",") if o.strip()]
+        return value
 
     @field_validator("tts_endpoint_api_key", "elevenlabs_api_key", mode="before")
     @classmethod

@@ -24,6 +24,8 @@ x-backend: &backend
     S3_SECRET_KEY: ${MINIO_ROOT_PASSWORD:-minioadmin}
     S3_BUCKET: ${S3_BUCKET:-audiobook}
     JWT_SECRET: ${JWT_SECRET:-dev-insecure-change-me}
+    # Dev-only CORS for the Flutter web app (`make app-run-web` serves it on :5173).
+    CORS_ALLOW_ORIGINS: ${CORS_ALLOW_ORIGINS:-http://localhost:5173,http://127.0.0.1:5173}
   volumes:
     - ../backend:/app
 

@@ -16,8 +16,11 @@ import uvicorn
 from fastapi import FastAPI
 from sqlalchemy import text
 
+from app.api.deps import get_session_factory
+from app.core.config import get_settings
 from app.core.db import session_scope
 from app.core.events import EventType, notify
+from app.main import create_app
 from app.processing.hub import EventHub
 from tests.factories import make_book
 from tests.integration.processing.helpers import (
@@ -163,6 +166,34 @@ async def test_heartbeat_and_disconnect(db_sessionmaker: SM) -> None:
             assert await sse.next_comment(timeout=2) == ": ping"
             await _wait_subscribers(app, 1)
         await _wait_subscribers(app, 0)  # the client left: its queue is released
+
+
+async def test_stream_through_dev_cors(db_sessionmaker: SM) -> None:
+    """A browser dev client (Flutter web) gets the SSE stream cross-origin: preflight for the
+    Authorization header, then CORS headers on the streaming response itself."""
+    origin = "http://localhost:5173"
+    settings = make_settings(sse_heartbeat_s=0.1, environment="dev", cors_allow_origins=[origin])
+    app = create_app(settings)
+    app.dependency_overrides[get_session_factory] = lambda: db_sessionmaker
+    app.dependency_overrides[get_settings] = lambda: settings
+    headers = await auth_headers(db_sessionmaker)
+    async with serve(app) as base, httpx.AsyncClient(base_url=base, timeout=TIMEOUT) as client:
+        resp = await client.options(
+            "/events",
+            headers={
+                "Origin": origin,
+                "Access-Control-Request-Method": "GET",
+                "Access-Control-Request-Headers": "authorization",
+            },
+        )
+        assert resp.status_code == 200
+        assert resp.headers["access-control-allow-origin"] == origin
+        async with client.stream("GET", "/events", headers={**headers, "Origin": origin}) as r:
+            assert r.status_code == 200
+            assert r.headers["access-control-allow-origin"] == origin
+            assert r.headers["content-type"].startswith("text/event-stream")
+            sse = SseClient(r.aiter_lines())
+            assert await sse.next_comment(timeout=2) == ": ping"
 
 
 async def test_resync_after_listen_reconnect(db_sessionmaker: SM) -> None:

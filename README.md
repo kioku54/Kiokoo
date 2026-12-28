@@ -33,3 +33,10 @@ make fmt
 Configuration comes from environment variables (see `deploy/.env.example` and
 `backend/app/core/config.py`); any setting can also be supplied as a Docker secret file
 `/run/secrets/<setting_name>`, e.g. `/run/secrets/jwt_secret`.
+
+**CORS (dev only)**: the API sends CORS headers only when `ENVIRONMENT=dev` and
+`CORS_ALLOW_ORIGINS` lists origins (comma-separated or a JSON list). `make dev` sets it to
+`http://localhost:5173,http://127.0.0.1:5173`, the origin of `make app-run-web` (Flutter web in
+Chrome). Tokens go in the `Authorization` header, so credentials (cookies) are not allowed. In
+`test` and `prod` the setting is ignored with a `cors_ignored_outside_dev` warning: the
+production clients are native apps and need no CORS.

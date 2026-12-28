@@ -11,8 +11,10 @@ from fastapi import FastAPI
 from PIL import Image
 from sqlalchemy import func, select, update
 
+from app.books import service as books_service
 from app.core.config import Settings, get_settings
 from app.core.db import session_scope
+from app.core.events import EventType
 from app.core.storage import Storage
 from app.jobs import priority
 from app.models import (
@@ -81,8 +83,19 @@ async def test_upload_wrong_body_is_rejected_by_minio(client: httpx.AsyncClient)
 
 
 async def test_upload_size_mismatch_fails_the_book(
-    client: httpx.AsyncClient, db_sessionmaker: SM, minio_storage: Storage
+    client: httpx.AsyncClient,
+    db_sessionmaker: SM,
+    minio_storage: Storage,
+    monkeypatch: pytest.MonkeyPatch,
 ):
+    sent: list[tuple[EventType, dict[str, object]]] = []
+    real_notify = books_service.events.notify
+
+    async def spy(session: object, type_: EventType, data: dict[str, object]) -> None:
+        sent.append((type_, data))
+        await real_notify(session, type_, data)  # pyright: ignore[reportArgumentType]
+
+    monkeypatch.setattr(books_service.events, "notify", spy)
     data = epub2_ncx()
     resp = await init_upload(client, data, size_bytes=len(data) + 1)
     book, upload = resp.json()["book"], resp.json()["upload"]
@@ -94,6 +107,8 @@ async def test_upload_size_mismatch_fails_the_book(
     assert not minio_storage.exists(f"books/{book['id']}/source.epub")
     assert (await client.get(f"/books/{book['id']}")).json()["status"] == "failed"
     assert await jobs(db_sessionmaker, JobKind.PARSE_BOOK) == []
+    failed = [d for t, d in sent if t is EventType.BOOK_FAILED]
+    assert len(failed) == 1 and failed[0]["code"] == "upload_invalid"
 
 
 async def test_upload_not_an_epub_fails_the_book(client: httpx.AsyncClient, minio_storage: Storage):

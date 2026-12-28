@@ -1,5 +1,6 @@
 """Auth and devices API against a real Postgres (diagram 08-auth)."""
 
+import asyncio
 import uuid
 from collections.abc import AsyncIterator, Callable
 from contextlib import AbstractAsyncContextManager, asynccontextmanager
@@ -475,3 +476,105 @@ async def test_cli_single_account(
     _assert_error(await client.get("/devices", headers=_bearer(pair)), 401, "invalid_token")
     _assert_error(await _login(client), 401, "invalid_credentials")
     assert (await _login(client, "a brand new passphrase")).status_code == 200
+
+
+# ---- device reuse by install_id ---------------------------------------------------------------
+
+INSTALL_ID = "3f2b8c1e-6a4d-4f7e-9c2a-1b5d8e7f0a12"
+
+
+async def _device_rows(sm: async_sessionmaker[AsyncSession]) -> list[Device]:
+    async with sm() as s:
+        return list((await s.scalars(select(Device).order_by(Device.id))).all())
+
+
+@pytest.mark.usefixtures("user")
+async def test_login_with_install_id_reuses_the_device(
+    client: httpx.AsyncClient, db_sessionmaker: async_sessionmaker[AsyncSession]
+) -> None:
+    resp = await _login(client, device_name="Pixel 8", install_id=INSTALL_ID)
+    assert resp.status_code == 200, resp.text
+    first = resp.json()
+    first_seen = (await _device_rows(db_sessionmaker))[0].last_seen_at
+
+    resp = await _login(client, device_name="Pixel 8 Pro", install_id=INSTALL_ID)
+    assert resp.status_code == 200, resp.text
+    second = resp.json()
+
+    assert second["device_id"] == first["device_id"]
+    rows = await _device_rows(db_sessionmaker)
+    assert len(rows) == 1
+    assert rows[0].install_id == INSTALL_ID
+    assert rows[0].name == "Pixel 8 Pro"
+    assert rows[0].last_seen_at is not None and first_seen is not None
+    assert rows[0].last_seen_at >= first_seen
+    # The refresh token family was rotated: the new pair works...
+    assert (await client.get("/devices", headers=_bearer(second))).status_code == 200
+    resp = await client.post("/auth/refresh", json={"refresh_token": second["refresh_token"]})
+    assert resp.status_code == 200, resp.text
+    # ...and the pre-login refresh token is stale: presenting it is reuse (device revoked).
+    resp = await client.post("/auth/refresh", json={"refresh_token": first["refresh_token"]})
+    _assert_error(resp, 401, "invalid_token")
+    assert (await _device_rows(db_sessionmaker))[0].revoked_at is not None
+
+
+@pytest.mark.usefixtures("user")
+async def test_login_with_install_id_keeps_name_when_none_given(
+    client: httpx.AsyncClient, db_sessionmaker: async_sessionmaker[AsyncSession]
+) -> None:
+    assert (await _login(client, device_name="Phone", install_id=INSTALL_ID)).status_code == 200
+    assert (await _login(client, install_id=INSTALL_ID)).status_code == 200
+    rows = await _device_rows(db_sessionmaker)
+    assert [r.name for r in rows] == ["Phone"]
+
+
+@pytest.mark.usefixtures("user")
+async def test_login_install_id_after_revocation_creates_a_new_device(
+    client: httpx.AsyncClient, db_sessionmaker: async_sessionmaker[AsyncSession]
+) -> None:
+    first = (await _login(client, install_id=INSTALL_ID)).json()
+    assert (await client.post("/auth/logout", headers=_bearer(first))).status_code == 204
+
+    second = (await _login(client, install_id=INSTALL_ID)).json()
+    assert second["device_id"] != first["device_id"]
+    # The revoked device stays revoked: its old tokens are still dead.
+    _assert_error(await client.get("/devices", headers=_bearer(first)), 401, "invalid_token")
+    assert (await client.get("/devices", headers=_bearer(second))).status_code == 200
+    rows = await _device_rows(db_sessionmaker)
+    assert len(rows) == 2
+    assert {r.install_id for r in rows} == {INSTALL_ID}
+    assert sum(r.revoked_at is None for r in rows) == 1
+
+
+@pytest.mark.usefixtures("user")
+async def test_login_without_install_id_always_adds_a_device(
+    client: httpx.AsyncClient, db_sessionmaker: async_sessionmaker[AsyncSession]
+) -> None:
+    a = await _login_ok(client)
+    b = await _login_ok(client)
+    assert a["device_id"] != b["device_id"]
+    c = (await _login(client, install_id=INSTALL_ID)).json()
+    assert c["device_id"] not in (a["device_id"], b["device_id"])
+    assert len(await _device_rows(db_sessionmaker)) == 3
+
+
+@pytest.mark.usefixtures("user")
+@pytest.mark.parametrize(
+    "install_id", ["", "short", "x" * 65, "has space-in-it", "../../etc/passwd", "ü" * 10]
+)
+async def test_login_install_id_is_validated(client: httpx.AsyncClient, install_id: str) -> None:
+    _assert_error(await _login(client, install_id=install_id), 422, "validation_error")
+
+
+@pytest.mark.usefixtures("user")
+async def test_concurrent_logins_with_one_install_id_share_one_device(
+    make_client: ClientFactory, db_sessionmaker: async_sessionmaker[AsyncSession]
+) -> None:
+    async def one(i: int) -> httpx.Response:
+        async with make_client(f"198.51.100.{i + 1}") as c:  # distinct IPs: no shared IP lock
+            return await _login(c, install_id=INSTALL_ID)
+
+    results = await asyncio.gather(*(one(i) for i in range(5)))
+    assert [r.status_code for r in results] == [200] * 5
+    assert len({r.json()["device_id"] for r in results}) == 1
+    assert len(await _device_rows(db_sessionmaker)) == 1

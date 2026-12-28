@@ -59,13 +59,16 @@ The app only calls the API through Caddy; audio bytes go straight from MinIO via
 
 Each book goes through 7 stages, matching the 7 stages on the Processing screen. Results are delivered per chapter: as soon as a chapter finishes stage 6 the app is notified and that chapter can be played, without waiting for the whole book. Stages 1–4 take seconds to a few minutes. Stage 5 (synth) takes almost all of the time.
 
-1. **Upload** (presigned PUT, the app uploads straight to MinIO): the app computes sha256 on the device and calls `POST /books/init`. If the book already exists, the API returns it immediately and nothing is uploaded. For a new book, the API creates a record right away in status `uploading` (the book card appears on the Processing screen from this moment), together with a presigned PUT URL pointing at `books/{book_id}/source.epub`. The app uploads in the background, shows a percentage, then calls `POST /books/{id}/uploaded`. The API checks the object (exists, correct size, correct sha256), moves the book to `uploaded` and creates a `parse_book` job. Records stuck in `uploading` for more than 24 hours are cleaned up together with their partial objects.
+1. **Upload** (presigned PUT, the app uploads straight to MinIO): the app computes sha256 on the device and calls `POST /books/init`. If the book already exists, the API returns it immediately and nothing is uploaded. For a new book, the API creates a record right away in status `uploading` (the book card appears on the Processing screen from this moment), together with a presigned PUT URL pointing at `books/{book_id}/source.{epub,pdf,txt}` (the format comes from the file name). The app uploads in the background, shows a percentage, then calls `POST /books/{id}/uploaded`. The API checks the object (exists, correct size, correct sha256), moves the book to `uploaded` and creates a `parse_book` job. Records stuck in `uploading` for more than 24 hours are cleaned up together with their partial objects.
 2. **Extract metadata**: read title, authors, cover, language… from the file (see 3.1).
 3. **Await confirmation**: the book is in status `review`. The user edits metadata, reviews the chapter list, picks a voice and confirms. Meanwhile stage 4 has already run in the background so the chapter list is ready.
 4. **Read chapters and normalize** (job `parse_book`, on worker-cpu):
    - Chapters are taken as-is from the book's table of contents. The system does not re-split, merge, split or post-process them.
    - EPUB: read the table of contents from `nav` (EPUB 3) or `toc.ncx` (EPUB 2). Each leaf entry is a chapter; parent entries (e.g. "Part I") are only used for grouping in the UI. A chapter's content is everything between its entry and the next one, read in spine order with `ebooklib` + BeautifulSoup.
    - Books without a table of contents: each spine file is a chapter.
+   - PDF with a text layer (M3.3, `app/ingest/pdf.py`, no OCR): text from each page's text layer; running headers/footers and page numbers removed, lines joined into paragraphs. Chapters come from the PDF outline (bookmarks) when it has at least two entries, else from heading heuristics (`chapterize`). A PDF without a usable text layer fails with `pdf_no_text_layer`, a password-protected one with `pdf_encrypted`.
+   - TXT (M3.3, `app/ingest/txt.py`): encoding detected (BOM, UTF-16, UTF-8, else windows-1258); blank lines separate paragraphs, hard-wrapped lines are joined; chapters from heading heuristics (`chapterize`).
+   - Because PDF/TXT extraction is heuristic, the app shows the beginning of every chapter (`GET /books/{id}/preview`) during review, before the user confirms.
    - Vietnamese normalization, keeping `text_display` (for display) and `text_tts` (for reading) side by side: Unicode NFC; numbers, dates, times, percentages and currency spelled out; Roman numerals in headings read out; abbreviation and pronunciation lexicon applied (table `lexicon`); footnote markers removed.
    - Sentence splitting (`underthesea` or regex), then merging or cutting into segments that fit the engine's `max_chars`. Each segment has an order, a kind (`intro`, `heading` or `body`) and `pause_after_ms`. This cutting happens only inside a chapter and never changes chapter boundaries.
 5. **Render audio** (job `synth_chapter`, the dispatcher sends it to the serverless GPU endpoint): generate WAV for segments not yet in the cache, stored per segment as a checkpoint.
@@ -189,11 +192,16 @@ CREATE TABLE devices (
   id             uuid PRIMARY KEY,
   user_id        uuid REFERENCES users ON DELETE CASCADE,
   name           text,                   -- "Pixel 8", "iPad"
+  install_id     varchar(64),            -- client-generated id of the app installation (optional)
   refresh_hash   text NOT NULL,
+  refresh_expires_at timestamptz NOT NULL,
   push_token     text,                   -- FCM token, refreshed on every app start
   last_seen_at   timestamptz,
   revoked_at     timestamptz
 );
+-- One live device per installation: a re-login from the same install reuses its row.
+CREATE UNIQUE INDEX uq_devices_user_id_install_id ON devices (user_id, install_id)
+  WHERE install_id IS NOT NULL AND revoked_at IS NULL;
 
 -- Books and content
 CREATE TABLE books (
@@ -299,7 +307,7 @@ CREATE TABLE engine_stats (              -- measured speed, used for ETA
 -- Queue
 CREATE TABLE jobs (
   id             bigserial PRIMARY KEY,
-  kind           text NOT NULL,          -- parse_book | synth_chapter | assemble_chapter | voice_preview | send_push
+  kind           text NOT NULL,          -- parse_book | synth_chapter | assemble_chapter | voice_preview | send_push | delete_objects | resegment_book
   payload        jsonb NOT NULL,
   render_id      uuid REFERENCES renders ON DELETE CASCADE,  -- NULL for jobs not tied to a render
   priority       int DEFAULT 100,        -- lower runs first
@@ -340,7 +348,7 @@ The backend is FastAPI, REST + JSON, prefix `/api/v1`, served at `api.<domain>`.
 
 | Area | Method | Path | Description |
 | --- | --- | --- | --- |
-| Auth | POST | `/auth/login` | Log in; returns an access token and a refresh token for this device |
+| Auth | POST | `/auth/login` | Log in; returns an access token and a refresh token for this device. Optional `install_id` (8–64 chars `[A-Za-z0-9_-]`, e.g. a UUID the app keeps in storage): when it matches one of the user's non-revoked devices, that device is reused (name and `last_seen_at` updated, refresh token rotated) instead of adding a row; a revoked device is never revived (Part II §7) |
 | Auth | POST | `/auth/refresh` | Exchange a refresh token for a new pair (rotation) |
 | Auth | POST | `/auth/logout` | Revoke the current device |
 | Auth | GET, DELETE | `/devices`, `/devices/{id}` | List and revoke devices |
@@ -349,6 +357,8 @@ The backend is FastAPI, REST + JSON, prefix `/api/v1`, served at `api.<domain>`.
 | Books | POST | `/books/{id}/uploaded` | Report upload complete. The API checks the object (size, sha256, format), moves the book to `uploaded` and creates `parse_book` |
 | Books | GET | `/books` | Library, with listening progress |
 | Books | GET | `/books/{id}` | Book details, chapter list, audio status of the default render |
+| Books | GET | `/books/{id}/preview` | The first `chars` characters (50–5000, default 600) of every chapter's text, with `truncated`, to check the extraction (PDF/TXT especially) before confirming |
+| Books | GET | `/books/{id}/isbn-suggestions` | Metadata suggestions from Open Library for `?isbn=` or the book's own ISBN (M3.6). Suggest-only: nothing is saved; the app fills the form and the user saves with `PATCH`. 422 `isbn_missing` / `invalid_isbn`; 503 `isbn_lookup_disabled` / `isbn_lookup_unavailable`. Answers are cached (24 h); the lookup has a 5 s timeout |
 | Books | PATCH | `/books/{id}` | Edit metadata: title, authors, language, series, description, tags, spoken names |
 | Books | PUT | `/books/{id}/cover` | Upload a cover |
 | Books | POST | `/books/{id}/confirm` | Confirm with `voice_id`: move `review` to `ready`, create the default render |
@@ -361,18 +371,20 @@ The backend is FastAPI, REST + JSON, prefix `/api/v1`, served at `api.<domain>`.
 | Processing | GET | `/processing` | Unfinished books, each with `stage`, `progress`, `chapters_ready`, `queue_position`, `eta_first_listen`, `eta_done`, `eta_range`, `paused` |
 | Processing | GET | `/processing/{book_id}` | Per-chapter details |
 | Processing | POST | `/processing/{book_id}/{action}` | `action` is `pause`, `resume`, `cancel`, `retry` or `prioritize` |
-| Processing | GET | `/events` | SSE: `chapter_ready`, `progress` and `eta` events |
+| Processing | GET | `/events` | SSE: `book_ready_for_review`, `progress`, `chapter_ready`, `eta`, `book_done`, `book_failed`, `render_failed`, `book_resegmented` (Part II §6) |
 | Voices | GET, POST | `/voices` | List voices; create a voice (upload a sample with consent confirmation) |
 | Voices | POST | `/voices/{id}/preview` | Render a sample sentence |
 | Listening | GET, PUT | `/books/{id}/progress` | Listening position; keeps the version with the newer `updated_at` |
 | Listening | GET, POST, DELETE | `/bookmarks` | Manage bookmarks |
-| Other | GET, PUT | `/lexicon` | Abbreviation and pronunciation lexicon |
+| Other | GET, PUT | `/lexicon` | Abbreviation and pronunciation lexicon, global or per book (`book_id`). `PUT` replaces one scope's entries and answers **202** with `books_queued`: each affected book gets a `resegment_book` job, which emits `book_resegmented` when done |
 
-Schemas are written in Pydantic so FastAPI generates OpenAPI; the app's Dart client is then generated with `openapi-generator`.
+Schemas are written in Pydantic so FastAPI generates OpenAPI (every route has a stable `operation_id`, `<tag>_<action>`). The app's typed Dart client is generated by `app/tool/gen_client.py`, a small standard-library Python generator (no `openapi-generator`/Java) that supports exactly the OpenAPI subset FastAPI emits and fails loudly on anything else. `make app-client` re-exports the schema into `app/openapi/kioku.openapi.json` and regenerates `app/lib/core/api/generated/`; CI runs `gen_client.py --check` so the committed client always matches the backend.
+
+**Dev-only CORS**: native apps need no CORS. For the Flutter web build in development (`make app-run-web`, `http://localhost:5173`), the API adds Starlette's `CORSMiddleware` only when `ENVIRONMENT=dev` and `CORS_ALLOW_ORIGINS` lists origins (comma-separated or JSON list; `make dev` sets the two localhost origins). Methods GET/POST/PUT/PATCH/DELETE, request headers `Authorization`, `Content-Type`, `Accept`, `X-Request-ID`; `Retry-After` and `X-Request-ID` are exposed; no credentials (the token is a Bearer header, not a cookie). The SSE stream works through it. In `test` and `prod` the setting is ignored and a `cors_ignored_outside_dev` warning is logged.
 
 ## 7. Job queue and workers
 
-The job queue lives in Postgres (table `jobs` + `SELECT … FOR UPDATE SKIP LOCKED`); no Redis needed. There are five job kinds, split across two kinds of worker.
+The job queue lives in Postgres (table `jobs` + `SELECT … FOR UPDATE SKIP LOCKED`); no Redis needed. There are seven job kinds, split across two kinds of worker.
 
 | Job | Worker | Work | Created when |
 | --- | --- | --- | --- |
@@ -381,6 +393,8 @@ The job queue lives in Postgres (table `jobs` + `SELECT … FOR UPDATE SKIP LOCK
 | `assemble_chapter` | worker-cpu | Concatenate, loudnorm, encode m4a, write timings, upload | That chapter's `synth_chapter` finishes |
 | `voice_preview` | worker-cpu dispatcher → worker-tts endpoint | Render a sample sentence for a new voice | Voice created |
 | `send_push` | worker-cpu | Send a push via FCM | Each chapter finishes assembling |
+| `delete_objects` | worker-cpu | Delete a book's MinIO prefixes/keys in the background | Book deleted, cover replaced |
+| `resegment_book` | worker-cpu | Recompute a book's segments with the current lexicon; chapters whose `chapter_key` changed become `stale`; emits `book_resegmented` | `PUT /lexicon` (each affected book) |
 
 worker-cpu can run several processes in parallel. `synth_chapter` and `voice_preview` never run on a GPU on the VM: the dispatcher inside worker-cpu claims the job and sends segment batches to the serverless GPU endpoint (worker-tts). The platform provisions a GPU when a request arrives, keeps it warm for a while, then scales to zero. The endpoint's maximum worker count is capped (e.g. 1–2) to bound cost.
 
@@ -489,7 +503,7 @@ In stage 1, the progress bar is the upload percentage measured by the app. The f
 - `GET /processing`: unfinished books, each with `stage`, `progress` (0–1), `chapters_ready`, `queue_position`, `eta_first_listen`, `eta_done`, `eta_range` and `paused`.
 - `GET /processing/{book_id}`: per-chapter details.
 - `POST /processing/{book_id}/pause`, `/resume`, `/cancel`, `/retry`; `POST /processing/{book_id}/prioritize`.
-- Per-chapter updates: while the screen is open, the app holds an SSE connection to `GET /events` and receives three event types. `chapter_ready` arrives as soon as a chapter finishes assembling, with its duration, so the app can play it right away. `progress` arrives at most every 2 seconds per book. `eta` arrives when the queue order changes. Every time the screen opens or reconnects, the app first calls `GET /processing` for the full state, then applies events. The connection closes when leaving the screen or when the app goes to the background.
+- Per-chapter updates: while the screen is open, the app holds an SSE connection to `GET /events` (full event list: Part II §6). `chapter_ready` arrives as soon as a chapter finishes assembling, with its duration, so the app can play it right away. `progress` arrives at most every 2 seconds per book. `eta` arrives when the queue order changes. `book_failed` and `render_failed` carry a stable `code` so the card can show what went wrong. Every time the screen opens or reconnects, the app first calls `GET /processing` for the full state, then applies events. The connection closes when leaving the screen or when the app goes to the background.
 - In the background: for each finished chapter the server sends a data push (no visible notification) so the app can update its list of playable chapters. By default visible notifications appear only at two milestones: chapter 1 is ready, and the whole book is done. Settings can switch to per-chapter notifications.
 
   Pushes go through FCM, which relays to APNs for iOS. The app registers its push token with `PUT /devices/{id}/push-token`. Tapping a notification opens that chapter directly. iOS may delay silent pushes, so the app still re-syncs every time it opens. Push contents pass through Google's and Apple's servers, so there is an option to hide book titles.
@@ -598,12 +612,12 @@ Benchmark TTS first, then write the backend. Each phase ends with a gate that mu
 
 | Phase | Scope | Gate to next phase |
 | --- | --- | --- |
-| 0 · TTS benchmark | Run 2–3 models on the same chapter; measure RTF and GPU cost; listen and compare | Default engine chosen |
+| 0 · TTS benchmark | ~~Run 2–3 models on the same chapter; measure RTF and GPU cost~~ **Superseded**: ElevenLabs `eleven_v4` ("Nhật Phong") is the default engine (section 4); the GPU benchmark is deferred until a self-hosted engine comes back | Default engine chosen ✓ |
 | 1 · Backend MVP | EPUB → chapters; text normalization; render 1 voice → m4a; API, job queue, SSE; login, HTTPS | One whole EPUB listened to end-to-end |
 | 2 · Flutter app | Player, read-along; Processing screen, push; library, bookmarks; background playback, offline | Usable every day |
-| 3 · Extensions | Voice cloning; PDF support; word-level highlighting; pronunciation lexicon | — |
+| 3 · Extensions | Voice cloning (ElevenLabs Instant Voice Cloning); PDF and TXT support (done, M3.3); ISBN metadata suggestions (done, M3.6); word-level highlighting (ElevenLabs character timestamps); pronunciation lexicon | — |
 
-Phase 0 drives everything after it: the benchmark shows which model to use and on which GPU. Voice cloning is in phase 3 because the `TTSEngine` interface supports it from day one.
+Phase 0 was meant to drive everything after it; choosing ElevenLabs settled the engine question without a GPU benchmark (`docs/implementation-plan.md` has the current status). Voice cloning is in phase 3 because the `TTSEngine` interface supports it from day one.
 
 ## 12. Risks and open questions
 
@@ -617,7 +631,7 @@ The biggest risk is render speed and cost: if rendering is slow or expensive, a 
 | Cloned voice drifts over hundreds of sentences (timbre changes, off-voice) | Tiring, unnatural listening | Same reference audio and seed for the whole book; fixed temperature; allow re-rendering single sentences |
 | Wrong text normalization (numbers, abbreviations, foreign names) | Mispronunciation, hard to follow | Editable lexicon; re-render only affected segments |
 | Model glitches (repeated words, dropped words, screeching) | Unpleasant listening | Short segments; compare audio duration with character count to detect anomalies and re-render automatically |
-| PDFs with complex layouts (two columns, tables, footnotes) | Scrambled text | MVP supports EPUB only; text preview before confirming |
+| PDFs with complex layouts (two columns, tables, footnotes) | Scrambled text | PDF (text layer only, no OCR) and TXT are supported since M3.3 with header/footer clean-up; the user checks every chapter's opening text (`GET /books/{id}/preview`) before confirming |
 | Server exposed to the Internet | Password brute force, exploited vulnerabilities | Only port 443 open; JWT and login rate limiting; fail2ban; automatic security patches (Part II, section 7) |
 | Model licenses | Cannot be used if commercialized later | Record each model's license; fine for personal use today |
 | Cloud costs creep up (24/7 VM, disks, egress) | Higher monthly bill than expected | Small VM (the server does not render, so little CPU needed); offline listening to cut egress; provider budget alerts |
@@ -630,7 +644,7 @@ The biggest risk is render speed and cost: if rendering is slow or expensive, a 
 | Server infrastructure | Cloud VM with a static IP | Security group opens only 443 and 80; data on a snapshotted block volume; no DDNS or Cloudflare Tunnel needed |
 | Voice | Northern Vietnamese voice by default; custom voices learned from the user's voice | Pick a model with a good Northern preset; quick clone and fine-tune (section 4) |
 | Platforms | Android and iOS | Single Flutter codebase; Apple Developer account needed for long-term installs and APNs push |
-| Book format | Mainly EPUB | MVP supports EPUB only; PDF and TXT later |
+| Book format | EPUB, PDF with a text layer, TXT | EPUB first (M1.4); PDF and TXT added in M3.3; no OCR of scanned PDFs |
 | Chaptering | Use the book's own chapters as-is | No heuristics, LLM, merging or splitting; no chapter-editing API |
 | Result delivery | Per chapter, not waiting for the whole book | SSE `chapter_ready` event and push per chapter |
 
@@ -843,7 +857,21 @@ chapter_key = hash([segment_key, pause_after_ms] in order)     -> audio/{book}/{
 
 **Status updates to the app via SSE**: workers call `pg_notify('render_events', …)` inside the transaction. The API runs a background task that `LISTEN`s on a dedicated Postgres connection and fans events out to open SSE connections. Because events fire only after commit, the app never sees "done" for a chapter that is not actually done. No Redis or message broker needed.
 
-- Three event types. `chapter_ready` fires as soon as a chapter finishes assembling, with `chapter_id`, duration and `chapter_key`, so the app can add it to the playable list without waiting for the whole book. `progress` is batched per book, at most every 2 seconds. `eta` fires only when the estimate changes enough (section 5).
+- `chapter_ready` fires as soon as a chapter finishes assembling, with `chapter_id`, duration and `chapter_key`, so the app can add it to the playable list without waiting for the whole book. `progress` is batched per book, at most every 2 seconds. `eta` fires only when the estimate changes enough (section 5). The full contract (`app/core/events.py`, payloads carry ids and small values only):
+
+  | Event | Payload | When |
+  | --- | --- | --- |
+  | `book_ready_for_review` | `book_id`, `chapters` | `parse_book` done |
+  | `progress` | `book_id`, `done_chars`, `total_chars`, … | During synth, at most every 2 s per book |
+  | `chapter_ready` | `book_id`, `render_id`, `chapter_id`, `duration_ms`, `chapter_key` | A chapter finished assembling |
+  | `eta` | `book_id`, ETA fields | The estimate changed enough |
+  | `book_done` | `book_id`, `render_id` | Last chapter of a render done |
+  | `book_failed` | `book_id`, `reason` (human-readable), `code` | Upload rejected or parsing failed for good |
+  | `render_failed` | `book_id`, `render_id`, `chapter_id`, `code`, `reason` | A chapter's `synth_chapter` failed for good; `code` is a request error code: `quota_exceeded`, `auth_failed`, `engine_unavailable`, `voice_unavailable`, `engine_mismatch`, `invalid_request`, else `synthesis_failed` |
+  | `book_resegmented` | `book_id`, `chapters_changed`, `chapters_stale` | A `resegment_book` job finished (after `PUT /lexicon`) |
+  | `resync` | `reason` | The API's `LISTEN` connection reconnected: reload `GET /processing` |
+
+  `book_failed.code` values: `upload_invalid` (size, sha256 or magic bytes of the upload did not match; the object is deleted), `unsupported_format` (not EPUB, PDF or text), `format_mismatch` (content does not match the declared extension), `invalid_book` (damaged or DRM-protected EPUB, other generic ingest errors), `book_too_long` (size/limit guards), `no_text` (no readable text), `pdf_no_text_layer` (scanned PDF, no OCR), `pdf_encrypted`, `pdf_invalid` (damaged PDF), `pdf_timeout` (PDF too slow to read), `parse_failed` (transient failure after all retries; `reason` stays generic). The app branches on `code` and shows `reason`; unknown codes must be tolerated.
 - Each event has an increasing `id`. NOTIFY does not persist events, though, so on reconnect the app always calls `GET /processing` to reload full state rather than relying on `Last-Event-ID`.
 - The server sends a heartbeat comment line every 15 seconds so routers and mobile networks do not drop idle connections. Caddy must disable buffering for `/events` (`flush_interval -1`).
 - The app opens SSE only on the Processing screen or the book details page, and closes it when leaving.
@@ -874,13 +902,15 @@ The server is a cloud VM with a static IP. The provider firewall (security group
 - A single account, password hashed with Argon2id. TOTP can be enabled.
 - Login returns a 15-minute JWT access token and a 30-day refresh token, bound to the device.
 - Refresh tokens are stored hashed and rotated on every refresh. If an old token is reused, that device is revoked immediately.
+- Device reuse on re-login: the app sends a stable `install_id` with `/auth/login`. It is looked at only after the password (and TOTP) check succeeded, and only among the authenticated user's own non-revoked devices, so it never skips a credential and cannot reach another account's device. A match gets a new refresh token (the previous one becomes stale; presenting it later counts as reuse and revokes the device); a revoked device is never revived, a new row is created instead. Concurrent logins from one installation are serialised by an advisory lock and a partial unique index.
 - The app stores tokens in secure storage (Keychain on iOS, Keystore on Android).
 - More than 5 failed logins in 15 minutes from the same IP temporarily blocks that IP.
 - SSE connections also require a token: the Flutter app can send an `Authorization` header. A PWA would need a short-lived token in the query string, because the browser's `EventSource` cannot set headers.
+- No CORS in production: CORS headers exist only for the dev web build (`ENVIRONMENT=dev`, Part I §6); a `CORS_ALLOW_ORIGINS` set in prod is ignored and logged.
 
 The `users` and `devices` schemas are in Part I, section 5.
 
-**Upload**: the app uploads straight to MinIO with a presigned PUT URL, so file bytes never pass through the API. The URL can only write the single key `books/{book_id}/source.epub` and expires after 1 hour. Caddy limits PUT request size to `media.<domain>` at 200 MB. When the app reports `/uploaded`, the server re-checks size, sha256 and format (by magic bytes) before parsing. On mismatch it deletes the object and marks the book `failed`.
+**Upload**: the app uploads straight to MinIO with a presigned PUT URL, so file bytes never pass through the API. The URL can only write the single key `books/{book_id}/source.{epub,pdf,txt}` and expires after 1 hour. Caddy limits PUT request size to `media.<domain>` at 200 MB. When the app reports `/uploaded`, the server re-checks size, sha256 and format (by magic bytes) before parsing. On mismatch it deletes the object and marks the book `failed`.
 
 **Server hardening checklist**
 
@@ -900,7 +930,7 @@ Since rendered audio is static files, most failures only slow rendering and neve
 | VM or serverless GPU worker stops mid-render | Job loses its heartbeat | The chapter being rendered is left unfinished | Reaper returns the job to the queue; cached segments are kept |
 | Model out of memory (OOM) | worker-tts container killed, exit code 137 | Job keeps failing | Lower `batch_size` on each retry; the platform restarts the worker |
 | Model produces broken audio (repeats, silence, screeching) | Audio duration far off relative to character count; overly long silences | Unpleasant listening | Re-render with a different seed; cut smaller segments; after 3 tries insert silence and log |
-| Book parsing fails or yields garbage text | Empty chapters; high ratio of odd characters | Cannot render | `books.status = failed`; show extracted text so the user can review |
+| Book parsing fails or yields garbage text | Empty chapters; high ratio of odd characters | Cannot render | `books.status = failed` and a `book_failed` event with a stable `code` (Part II §6); garbage that parses is caught in review via `GET /books/{id}/preview` |
 | Disk full | MinIO or Postgres write errors; Prometheus alert | Every job fails | Lifecycle deletes `cache/` after 30 days; alert above 80% disk usage |
 | Server unreachable (VM failure, provider incident) | API calls from the app time out | No streaming, no sync | App plays downloaded copies; progress goes to SQLite and syncs later; rebuild the VM from a block volume snapshot |
 | SSE connection drops | No server heartbeat for too long | Processing screen freezes | Reconnect, then `GET /processing`; if it keeps dropping, poll every 5 s |

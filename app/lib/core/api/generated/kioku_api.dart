@@ -21,7 +21,8 @@ class AuthApi {
 
   /// Login
   ///
-  /// Log in and register this device. 401 on wrong username, password or TOTP code (one
+  /// Log in and register this device (or reuse it, when ``install_id`` matches one of the
+  /// user's active devices). 401 on wrong username, password or TOTP code (one
   /// generic error); 429 when rate limited (``Retry-After`` header).
   ///
   /// `POST /api/v1/auth/login` (`auth_login`).
